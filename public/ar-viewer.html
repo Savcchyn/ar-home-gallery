@@ -198,7 +198,7 @@ function buildScene(markers) {
 
   scene = document.createElement('a-scene')
   scene.setAttribute('mindar-image',
-    `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no`)
+    `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.001; filterBeta: 1000; warmupTolerance: 5; missTolerance: 10`)
   scene.setAttribute('color-space', 'sRGB')
   scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true')
   scene.setAttribute('vr-mode-ui', 'enabled: false')
@@ -239,11 +239,13 @@ function buildScene(markers) {
       video.setAttribute('muted', '')
       video.setAttribute('playsinline', '')
       video.setAttribute('webkit-playsinline', '')
-      video.setAttribute('autoplay', '')
       video.setAttribute('crossorigin', 'anonymous')
       video.muted = true
       video.loop = true
       video.playsInline = true
+      video.preload = 'auto'
+      // Prime the video: load it now so it's ready when marker is found
+      video.load()
       videoEls.push(video)
       assets.appendChild(video)
 
@@ -255,12 +257,23 @@ function buildScene(markers) {
       plane.setAttribute('transparent', 'true')
       target.appendChild(plane)
 
-      // Play on targetFound — try multiple times if needed
       target.addEventListener('targetFound', () => {
-        const tryPlay = () => video.play().catch(() => setTimeout(tryPlay, 200))
-        tryPlay()
+        video.currentTime = 0
+        const tryPlay = () => {
+          const p = video.play()
+          if (p !== undefined) p.catch(() => setTimeout(tryPlay, 300))
+        }
+        // Wait for enough data if not ready
+        if (video.readyState >= 2) {
+          tryPlay()
+        } else {
+          video.addEventListener('canplay', tryPlay, { once: true })
+          tryPlay()
+        }
       })
-      target.addEventListener('targetLost', () => video.pause())
+      target.addEventListener('targetLost', () => {
+        video.pause()
+      })
     }
 
     scene.appendChild(target)
