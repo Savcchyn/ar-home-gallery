@@ -360,43 +360,66 @@ function buildScene(markers, mindUrl) {
       })
 
     } else {
+      // Use Three.js VideoTexture directly (more reliable on iOS than a-video)
+      const plane = document.createElement('a-plane')
+      plane.setAttribute('width', '1')
+      plane.setAttribute('height', '1')
+      plane.setAttribute('position', '0 0 0')
+      plane.setAttribute('material', 'shader:flat;transparent:true;opacity:0;side:double')
+      target.appendChild(plane)
+
       const video = document.createElement('video')
-      video.id = id
-      video.setAttribute('autoplay', ''); video.setAttribute('loop', '')
-      video.setAttribute('muted', ''); video.setAttribute('playsinline', '')
-      video.setAttribute('webkit-playsinline', ''); video.setAttribute('crossorigin', 'anonymous')
-      video.muted = true; video.loop = true; video.playsInline = true
+      video.muted = true
+      video.loop = true
+      video.playsInline = true
+      video.setAttribute('playsinline', '')
+      video.setAttribute('webkit-playsinline', '')
+      video.crossOrigin = 'anonymous'
       video.src = marker.video_url
       videoEls.push(video)
-      assets.appendChild(video)
 
-      const plane = document.createElement('a-video')
-      plane.setAttribute('src', `#${id}`)
-      plane.setAttribute('width', '1'); plane.setAttribute('height', '1')
-      plane.setAttribute('position', '0 0 0')
-      plane.setAttribute('transparent', 'true'); plane.setAttribute('opacity', '0')
-      plane.setAttribute('color', '#000000')
+      let videoReady = false
 
       video.addEventListener('loadedmetadata', () => {
+        log(`video meta: ${video.videoWidth}x${video.videoHeight}`)
         if (video.videoWidth && video.videoHeight)
           plane.setAttribute('height', String(video.videoHeight / video.videoWidth))
       }, { once: true })
 
-      target.appendChild(plane)
+      const applyVideoTexture = () => {
+        const mesh = plane.getObject3D('mesh')
+        if (!mesh) { setTimeout(applyVideoTexture, 100); return }
+        const tex = new THREE.VideoTexture(video)
+        tex.colorSpace = THREE.SRGBColorSpace
+        mesh.material = new THREE.MeshBasicMaterial({
+          map: tex, transparent: true, side: THREE.DoubleSide,
+          depthWrite: false, toneMapped: false
+        })
+        videoReady = true
+        log(`video texture applied`)
+      }
 
       target.addEventListener('targetFound', () => {
         log(`🎯 targetFound[${index}] video`)
         hint.style.opacity = '0'
-        log(`found vid paused=${video.paused}`)
-        if (!video.paused) { plane.setAttribute('opacity','1'); setStatus(marker,'playing') }
-        else {
-          setStatus(marker, 'loading')
-          video.play().then(() => { plane.setAttribute('opacity','1'); setStatus(marker,'playing') })
-               .catch(e => log('play fail:'+e.message))
-        }
+        setStatus(marker, 'loading')
+        if (!videoReady) applyVideoTexture()
+        video.play()
+          .then(() => {
+            log(`video playing`)
+            const mesh = plane.getObject3D('mesh')
+            if (mesh) mesh.material.opacity = 1
+            setStatus(marker, 'playing')
+          })
+          .catch(e => log('play fail:' + e.message))
       })
       target.addEventListener('targetLost', () => {
-        plane.setAttribute('opacity', '0'); hint.style.opacity = '1'; setStatus(marker, 'hidden')
+        log(`targetLost[${index}]`)
+        video.pause()
+        const mesh = plane.getObject3D('mesh')
+        if (mesh) mesh.material.opacity = 0
+        hint.style.opacity = '1'
+        setStatus(marker, 'hidden')
       })
     }
 
