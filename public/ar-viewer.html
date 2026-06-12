@@ -211,8 +211,8 @@ function buildScene(markers) {
   scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true; alpha: true')
   scene.setAttribute('vr-mode-ui', 'enabled: false')
   scene.setAttribute('device-orientation-permission-ui', 'enabled: false')
-  scene.setAttribute('embedded', '')
-  scene.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;z-index:10;'
+  // No 'embedded' — let A-Frame size the canvas itself
+  scene.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;z-index:10;'
 
   const assets = document.createElement('a-assets')
   assets.setAttribute('timeout', '30000')
@@ -401,18 +401,34 @@ function buildScene(markers) {
   }
 }
 
+function forceFullscreen() {
+  const W = window.innerWidth, H = window.innerHeight
+  // Force every video that is the camera feed
+  document.querySelectorAll('video:not([id])').forEach(v => {
+    v.style.cssText = `position:fixed!important;top:0!important;left:0!important;width:${W}px!important;height:${H}px!important;object-fit:cover!important;z-index:1!important;`
+  })
+  // Force every canvas (WebGL renderer)
+  document.querySelectorAll('canvas').forEach(c => {
+    c.style.cssText = `position:fixed!important;top:0!important;left:0!important;width:${W}px!important;height:${H}px!important;`
+  })
+  // Force every div MindAR creates inside the scene or directly in body
+  document.querySelectorAll('a-scene, a-scene > *, body > div:not(#ui):not(#hint):not(#controls):not(#media-status):not(#debug)').forEach(el => {
+    if (el.tagName !== 'A-ENTITY' && el.tagName !== 'A-CAMERA' && el.tagName !== 'A-ASSETS') {
+      el.style.setProperty('width',  W + 'px', 'important')
+      el.style.setProperty('height', H + 'px', 'important')
+      el.style.setProperty('position', 'fixed', 'important')
+      el.style.setProperty('top', '0', 'important')
+      el.style.setProperty('left', '0', 'important')
+    }
+  })
+}
+
 function fixCameraSize() {
-  setTimeout(() => {
-    document.querySelectorAll('video:not([id])').forEach(v => {
-      v.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;object-fit:cover!important;z-index:1!important;'
-    })
-    document.querySelectorAll('canvas').forEach(c => {
-      c.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;'
-    })
-    document.querySelectorAll('a-scene > div, a-scene').forEach(el => {
-      el.style.cssText += ';width:100%!important;height:100%!important;'
-    })
-  }, 500)
+  // Run immediately and a few more times as MindAR may add elements late
+  [100, 500, 1000, 2000].forEach(t => setTimeout(forceFullscreen, t))
+  // Also watch for new elements MindAR injects dynamically
+  new MutationObserver(forceFullscreen).observe(document.body, { childList: true, subtree: true })
+  window.addEventListener('resize', forceFullscreen)
 }
 
 init()
