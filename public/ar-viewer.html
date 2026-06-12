@@ -75,6 +75,14 @@
     @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.3} }
     #ms-label { color: rgba(255,255,255,0.5); font-size: 11px; }
 
+    /* Debug panel */
+    #debug {
+      position: fixed; top: 60px; right: 10px; z-index: 400;
+      background: rgba(0,0,0,0.85); color: #0f0; font-size: 10px;
+      font-family: monospace; padding: 8px 10px; border-radius: 8px;
+      max-width: 200px; line-height: 1.6; display: none;
+    }
+
     #controls {
       position: fixed; bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
       left: 0; right: 0; display: none;
@@ -100,6 +108,8 @@
 </div>
 
 <div id="hint"><span>📷 Kamera auf ein Bild richten</span></div>
+
+<div id="debug"></div>
 
 <div id="media-status">
   <img id="ms-thumb" src="" alt="" />
@@ -142,6 +152,12 @@ const msThumb     = document.getElementById('ms-thumb')
 const msTitle     = document.getElementById('ms-title')
 const msDot       = document.getElementById('ms-dot')
 const msLabel     = document.getElementById('ms-label')
+
+const dbg = document.getElementById('debug')
+function log(msg) {
+  dbg.style.display = 'block'
+  dbg.innerHTML = msg + '<br>' + dbg.innerHTML
+}
 
 let scene    = null
 let videoEls = []
@@ -298,22 +314,27 @@ function buildScene(markers) {
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
         setStatus(marker, 'loading')
+        log(`FOUND idx=${index} paused=${video.paused} ready=${video.readyState} err=${video.error?.code}`)
 
         const reveal = () => {
           plane.setAttribute('opacity', '1')
           setStatus(marker, 'playing')
+          log('PLAYING opacity=1')
         }
 
         if (!video.paused) {
+          log('already playing → reveal')
           reveal()
         } else {
-          video.play().then(reveal).catch(() => {
-            // On some devices play() rejects even when actually playing
-            setTimeout(() => {
-              if (!video.paused) reveal()
-              else setStatus(marker, 'loading')
-            }, 500)
-          })
+          video.play()
+            .then(() => { log('play() resolved'); reveal() })
+            .catch(e => {
+              log('play() FAIL: ' + e.message)
+              setTimeout(() => {
+                log(`retry paused=${video.paused}`)
+                if (!video.paused) reveal()
+              }, 600)
+            })
         }
       })
 
@@ -321,6 +342,7 @@ function buildScene(markers) {
         plane.setAttribute('opacity', '0')
         hint.style.opacity = '1'
         setStatus(marker, 'hidden')
+        log('LOST')
       })
 
       target.appendChild(plane)
@@ -342,8 +364,13 @@ function buildScene(markers) {
     hint.style.display = 'flex'
     controls.style.display = 'flex'
     fixCameraSize()
-    // Play all videos inside user-gesture context
-    videoEls.forEach(v => { v.muted = true; v.play().catch(() => {}) })
+    log(`arReady videos=${videoEls.length}`)
+    videoEls.forEach((v, i) => {
+      v.muted = true
+      v.play()
+        .then(() => log(`pre-play ${i} ok`))
+        .catch(e => log(`pre-play ${i} fail: ${e.message}`))
+    })
   })
 
   scene.addEventListener('loaded', fixCameraSize)
