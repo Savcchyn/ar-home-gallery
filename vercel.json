@@ -1,5 +1,8 @@
 {
   "installCommand": "npm install --ignore-scripts",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/((?!ar-viewer.html).*)", "destination": "/index.html" }
+  ]
 }
