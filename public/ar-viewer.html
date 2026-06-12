@@ -17,6 +17,8 @@
       position: fixed !important; top: 0 !important; left: 0 !important;
       width: 100% !important; height: 100% !important; object-fit: cover !important;
     }
+    /* Un-mirror camera feed — MindAR flips it on some Android devices */
+    video:not([id]) { transform: scaleX(-1) !important; }
     body > div:not(#ui):not(#hint):not(#controls):not(#media-status) {
       position: fixed !important; top: 0 !important; left: 0 !important;
       width: 100% !important; height: 100% !important;
@@ -291,6 +293,8 @@ function buildScene(markers) {
       plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
       plane.setAttribute('transparent', 'true')
+      // Black fallback so plane is invisible (not white) before video loads
+      plane.setAttribute('color', '#000000')
 
       video.addEventListener('loadedmetadata', () => {
         if (video.videoWidth && video.videoHeight)
@@ -301,15 +305,20 @@ function buildScene(markers) {
 
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
-        target.setAttribute('visible', 'true')
-        // Ensure it's playing (autoplay may have been blocked)
-        if (video.paused) {
-          setStatus(marker, 'loading')
-          video.play()
-            .then(() => setStatus(marker, 'playing'))
-            .catch(() => setStatus(marker, 'loading'))
-        } else {
+        setStatus(marker, 'loading')
+
+        const show = () => {
+          target.setAttribute('visible', 'true')
           setStatus(marker, 'playing')
+        }
+
+        if (!video.paused) {
+          show()
+        } else {
+          video.play().then(show).catch(() => {
+            // still show — video may play without resolving cleanly on some devices
+            show()
+          })
         }
       })
       target.addEventListener('targetLost', () => {
