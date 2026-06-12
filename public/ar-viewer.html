@@ -249,9 +249,11 @@ function buildScene(markers) {
           const ctx = canvas.getContext('2d')
 
           const tex = new THREE.CanvasTexture(canvas)
+          tex.colorSpace = THREE.SRGBColorSpace
           mesh.material = new THREE.MeshBasicMaterial({
             map: tex, transparent: true, alphaTest: 0.01,
-            side: THREE.DoubleSide, depthWrite: false
+            side: THREE.DoubleSide, depthWrite: false,
+            toneMapped: false
           })
 
           // Pre-decode all frames
