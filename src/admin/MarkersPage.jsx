@@ -1,44 +1,15 @@
-import { useState, useEffect, useRef } from 'react'
-import { QRCodeSVG } from 'qrcode.react'
+import { useState, useEffect } from 'react'
 import { getMarkers } from '../lib/markers'
 
-const AR_URL = (import.meta.env.VITE_APP_URL || window.location.origin).replace(/\/$/, '')
-
 function MarkerCard({ marker }) {
-  const qrRef = useRef(null)
-
-  function downloadQR() {
-    const svg = qrRef.current?.querySelector('svg')
-    if (!svg) return
-    const svgData = new XMLSerializer().serializeToString(svg)
-    const size = 400
-    const canvas = document.createElement('canvas')
-    canvas.width = size; canvas.height = size
-    const ctx = canvas.getContext('2d')
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, size, size)
-    const img = new Image()
-    const blob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    img.onload = () => {
-      ctx.drawImage(img, 0, 0, size, size)
-      URL.revokeObjectURL(url)
-      const a = document.createElement('a')
-      a.download = `qr-${marker.title.replace(/\s+/g, '-').toLowerCase()}.png`
-      a.href = canvas.toDataURL('image/png')
-      a.click()
-    }
-    img.src = url
-  }
-
   return (
-    <div className="card flex flex-col gap-4">
-      {/* Target image */}
-      <div className="relative rounded-lg overflow-hidden bg-gallery-bg aspect-[4/3]">
+    <div className="card flex flex-col gap-3">
+      {/* Target image — full format, no crop */}
+      <div className="relative rounded-lg overflow-hidden bg-gallery-bg flex items-center justify-center" style={{ minHeight: '160px' }}>
         <img
           src={marker.image_url}
           alt={marker.title}
-          className="w-full h-full object-cover"
+          className="w-full h-auto object-contain"
         />
         <div className={`absolute top-2 right-2 flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium ${
           marker.active
@@ -57,28 +28,6 @@ function MarkerCard({ marker }) {
           {marker.media_type === 'gif' ? 'GIF' : 'Video (MP4)'}
         </p>
       </div>
-
-      {/* QR code */}
-      <div ref={qrRef} className="flex justify-center bg-white rounded-xl p-3">
-        <QRCodeSVG
-          value={AR_URL}
-          size={140}
-          level="H"
-          includeMargin={false}
-        />
-      </div>
-
-      {/* Download */}
-      <button
-        onClick={downloadQR}
-        className="btn-secondary w-full flex items-center justify-center gap-2 text-sm"
-      >
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-        </svg>
-        QR herunterladen
-      </button>
     </div>
   )
 }
@@ -101,16 +50,6 @@ export default function MarkersPage() {
         <h1 className="text-2xl font-semibold text-gallery-text">Marker-Übersicht</h1>
         <p className="text-gallery-muted text-sm mt-1">
           Alle Marker mit QR Code zum Ausdrucken und Testen
-        </p>
-      </div>
-
-      {/* Info banner */}
-      <div className="mb-6 bg-gallery-surface border border-gallery-border rounded-xl p-4 flex items-start gap-3">
-        <svg className="w-4 h-4 text-gallery-accent mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-        </svg>
-        <p className="text-sm text-gallery-muted">
-          Der QR Code öffnet den AR-Viewer mit allen aktiven Markern. Halte das Handy nach dem Scan auf das jeweilige Bild — das Video erscheint automatisch.
         </p>
       </div>
 
