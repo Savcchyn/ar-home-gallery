@@ -204,7 +204,18 @@ async function init() {
   statusText.textContent = 'AR Home Gallery'
   statusSub.textContent = `${markers.length} Bild${markers.length !== 1 ? 'er' : ''} verfügbar · Halte die Kamera auf ein Bild an der Wand`
   startBtn.style.display = 'block'
-  startBtn.onclick = () => { ui.classList.add('hidden'); buildScene(markers) }
+  startBtn.onclick = () => {
+    ui.classList.add('hidden')
+    buildScene(markers)
+    // iOS Safari requires play() to be called within a user-gesture handler.
+    // Prime all videos immediately here so they're already running when a target is found.
+    setTimeout(() => {
+      videoEls.forEach(v => {
+        v.muted = true
+        v.play().catch(() => {})
+      })
+    }, 800) // slight delay so videos are attached to DOM first
+  }
 }
 
 function buildScene(markers) {
@@ -343,28 +354,17 @@ function buildScene(markers) {
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
         target.setAttribute('visible', 'true')
-        video.currentTime = 0
-        setStatus(marker, 'found')
-
-        const tryPlay = () => {
-          const p = video.play()
-          if (p !== undefined) {
-            p.then(() => setStatus(marker, 'playing'))
-             .catch(() => setTimeout(tryPlay, 300))
-          }
-        }
-
-        if (video.readyState >= 2) {
-          tryPlay()
+        // Video is already playing (started on user gesture) — just show it
+        if (video.paused) {
+          video.play().then(() => setStatus(marker, 'playing')).catch(() => {})
         } else {
-          setStatus(marker, 'loading')
-          video.addEventListener('canplay', tryPlay, { once: true })
+          setStatus(marker, 'playing')
         }
       })
 
       target.addEventListener('targetLost', () => {
+        // Keep video playing in background so iOS doesn't block re-play
         target.setAttribute('visible', 'false')
-        video.pause()
         hint.style.opacity = '1'
         setStatus(marker, 'hidden')
       })
