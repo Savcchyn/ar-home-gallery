@@ -80,15 +80,7 @@
     @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.3} }
     #ms-label { color: rgba(255,255,255,0.5); font-size: 11px; }
 
-    /* ── Debug ── */
-    #debug {
-      position: fixed; top: 60px; right: 10px; z-index: 400;
-      background: rgba(0,0,0,0.85); color: #0f0; font-size: 10px;
-      font-family: monospace; padding: 8px 10px; border-radius: 8px;
-      max-width: 200px; line-height: 1.6; display: none;
-    }
-
-    /* ── Controls ── */
+/* ── Controls ── */
     #controls {
       position: fixed; bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
       left: 0; right: 0; display: none;
@@ -114,8 +106,6 @@
 </div>
 
 <div id="hint"><span>📷 Kamera auf ein Bild richten</span></div>
-<div id="debug"></div>
-
 <div id="media-status">
   <img id="ms-thumb" src="" alt="" />
   <div id="ms-info">
@@ -133,8 +123,7 @@
 </div>
 
 <script>
-const dbg = document.getElementById('debug')
-function log(msg) { dbg.style.display = 'block'; dbg.innerHTML = msg + '<br>' + dbg.innerHTML }
+function log(msg) { console.log('[AR]', msg) }
 
 const params       = new URLSearchParams(location.search)
 const SUPABASE_URL = params.get('u')
@@ -203,9 +192,10 @@ function buildScene(markers) {
 
   scene = document.createElement('a-scene')
   scene.setAttribute('mindar-image',
-    `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.0001; filterBeta: 10000; warmupTolerance: 5; missTolerance: 20`)
+    `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.0001; filterBeta: 10000; warmupTolerance: 5; missTolerance: 50`)
   scene.setAttribute('color-space', 'sRGB')
   scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true; alpha: true')
+  scene.setAttribute('background', 'transparent: true')
   scene.setAttribute('vr-mode-ui', 'enabled: false')
   scene.setAttribute('device-orientation-permission-ui', 'enabled: false')
   scene.setAttribute('embedded', '')
