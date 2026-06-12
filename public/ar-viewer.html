@@ -259,29 +259,66 @@ function buildScene(markers) {
 
     const target = document.createElement('a-entity')
     target.setAttribute('mindar-image-target', `targetIndex: ${index}`)
+    // Hide by default — only show when target is actually found
+    target.setAttribute('visible', 'false')
 
     if (isGif) {
-      const img = document.createElement('img')
-      img.id = id
-      img.src = marker.video_url
-      img.crossOrigin = 'anonymous'
-      assets.appendChild(img)
+      // GIFs don't animate via <a-image>. Use a canvas updated each frame instead.
+      const canvas = document.createElement('canvas')
+      canvas.width = 512; canvas.height = 512
+      const ctx = canvas.getContext('2d')
 
-      const plane = document.createElement('a-image')
-      plane.setAttribute('src', `#${id}`)
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.src = marker.video_url
+
+      let rafId = null
+      const drawFrame = () => {
+        if (img.complete && img.naturalWidth) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height)
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+        }
+        rafId = requestAnimationFrame(drawFrame)
+      }
+
+      const plane = document.createElement('a-plane')
       plane.setAttribute('width', '1')
       plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
       plane.setAttribute('transparent', 'true')
+      plane.setAttribute('side', 'double')
 
-      // Correct aspect ratio once image loads
       img.addEventListener('load', () => {
         if (img.naturalWidth && img.naturalHeight) {
-          plane.setAttribute('height', String(img.naturalHeight / img.naturalWidth))
+          const ar = img.naturalHeight / img.naturalWidth
+          plane.setAttribute('height', String(ar))
+          canvas.height = Math.round(512 * ar)
         }
+        // Apply canvas as texture
+        plane.addEventListener('loaded', () => {
+          const mesh = plane.getObject3D('mesh')
+          if (mesh) {
+            const tex = new THREE.CanvasTexture(canvas)
+            tex.colorSpace = THREE.SRGBColorSpace
+            mesh.material.map = tex
+            mesh.material.transparent = true
+            mesh.material.needsUpdate = true
+          }
+        })
       })
 
       target.appendChild(plane)
+
+      target.addEventListener('targetFound', () => {
+        hint.style.opacity = '0'
+        target.setAttribute('visible', 'true')
+        if (!rafId) drawFrame()
+      })
+      target.addEventListener('targetLost', () => {
+        target.setAttribute('visible', 'false')
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null }
+        hint.style.opacity = '1'
+      })
 
     } else {
       const video = document.createElement('video')
@@ -303,11 +340,10 @@ function buildScene(markers) {
       const plane = document.createElement('a-video')
       plane.setAttribute('src', `#${id}`)
       plane.setAttribute('width', '1')
-      plane.setAttribute('height', '1')   // corrected below
+      plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
       plane.setAttribute('transparent', 'true')
 
-      // Set correct aspect ratio once video metadata is known
       const applyAspect = () => {
         if (video.videoWidth && video.videoHeight) {
           plane.setAttribute('height', String(video.videoHeight / video.videoWidth))
@@ -320,32 +356,28 @@ function buildScene(markers) {
 
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
+        target.setAttribute('visible', 'true')
         video.currentTime = 0
 
         const tryPlay = () => {
           const p = video.play()
           if (p !== undefined) {
-            p.then(() => {
-              setLoading(-1)   // success — hide badge
-            }).catch(() => {
-              setTimeout(tryPlay, 300)
-            })
+            p.then(() => setLoading(-1)).catch(() => setTimeout(tryPlay, 300))
           }
         }
 
         if (video.readyState >= 2) {
           tryPlay()
         } else {
-          setLoading(+1)   // show "Video wird geladen…"
-          video.addEventListener('canplay', () => {
-            tryPlay()
-          }, { once: true })
+          setLoading(+1)
+          video.addEventListener('canplay', tryPlay, { once: true })
         }
       })
 
       target.addEventListener('targetLost', () => {
+        target.setAttribute('visible', 'false')
         video.pause()
-        setLoading(-loadingCount)   // clear any pending badge
+        setLoading(-loadingCount)
         hint.style.opacity = '1'
       })
     }
