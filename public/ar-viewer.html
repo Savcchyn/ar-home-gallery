@@ -8,6 +8,7 @@
   <title>AR Home Gallery</title>
   <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gifuct-js@2.1.2/dist/gifuct-js.min.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
@@ -221,15 +222,6 @@ function buildScene(markers) {
     target.setAttribute('mindar-image-target', `targetIndex: ${index}`)
 
     if (isGif) {
-      // GIF img in body (1px hidden) so browser animates it
-      const img = document.createElement('img')
-      img.crossOrigin = 'anonymous'
-      img.src = marker.video_url
-      // Must be large enough for iOS to animate the GIF frames
-      img.style.cssText = 'position:fixed;top:-300px;left:-300px;width:200px;height:200px;opacity:0.01;pointer-events:none;'
-      document.body.appendChild(img)
-
-      // a-plane with no src — we apply CanvasTexture manually
       const plane = document.createElement('a-plane')
       plane.setAttribute('width', '1')
       plane.setAttribute('height', '1')
@@ -239,43 +231,58 @@ function buildScene(markers) {
 
       let started = false
 
-      const startAnim = () => {
+      const startAnim = async () => {
         if (started) return
         const mesh = plane.getObject3D('mesh')
         if (!mesh) { setTimeout(startAnim, 100); return }
         started = true
 
-        const w = img.naturalWidth  || 512
-        const h = img.naturalHeight || 512
-        plane.setAttribute('height', String(h / w))
+        try {
+          // Fetch GIF binary and decode frames with gifuct-js
+          const resp = await fetch(marker.video_url)
+          const buf  = await resp.arrayBuffer()
+          const gif  = parseGIF(buf)
+          const frames = decompressFrames(gif, true)
+          log(`gif frames=${frames.length} ${frames[0].dims.width}x${frames[0].dims.height}`)
 
-        const canvas = document.createElement('canvas')
-        canvas.width = w; canvas.height = h
-        const ctx = canvas.getContext('2d')
+          const w = frames[0].dims.width
+          const h = frames[0].dims.height
+          plane.setAttribute('height', String(h / w))
 
-        // Replace material completely so A-Frame can't override it
-        const tex = new THREE.CanvasTexture(canvas)
-        mesh.material = new THREE.MeshBasicMaterial({
-          map: tex, transparent: true, alphaTest: 0.01,
-          side: THREE.DoubleSide, depthWrite: false
-        })
+          const canvas = document.createElement('canvas')
+          canvas.width = w; canvas.height = h
+          const ctx = canvas.getContext('2d')
 
-        log(`anim ${w}x${h}`)
-        const tick = () => {
-          ctx.clearRect(0, 0, w, h)
-          if (img.complete && img.naturalWidth) ctx.drawImage(img, 0, 0, w, h)
-          tex.needsUpdate = true
-          requestAnimationFrame(tick)
+          const tex = new THREE.CanvasTexture(canvas)
+          mesh.material = new THREE.MeshBasicMaterial({
+            map: tex, transparent: true, alphaTest: 0.01,
+            side: THREE.DoubleSide, depthWrite: false
+          })
+
+          // Frame loop using each frame's delay
+          let fi = 0
+          const drawNext = () => {
+            const frame = frames[fi % frames.length]
+            const imgData = new ImageData(
+              new Uint8ClampedArray(frame.patch),
+              frame.dims.width, frame.dims.height
+            )
+            ctx.putImageData(imgData, frame.dims.left, frame.dims.top)
+            tex.needsUpdate = true
+            fi++
+            setTimeout(drawNext, frame.delay || 100)
+          }
+          drawNext()
+
+        } catch(e) {
+          log('gif err:' + e.message)
         }
-        tick()
       }
 
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
         setStatus(marker, 'playing')
-        log(`found gif complete=${img.complete}`)
-        if (img.complete && img.naturalWidth) startAnim()
-        else img.addEventListener('load', startAnim, { once: true })
+        startAnim()
       })
       target.addEventListener('targetLost', () => {
         hint.style.opacity = '1'; setStatus(marker, 'hidden')
