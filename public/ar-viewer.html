@@ -241,7 +241,13 @@ function buildScene(markers) {
           // Fetch GIF binary and decode with omggif
           const resp = await fetch(marker.video_url)
           const buf  = await resp.arrayBuffer()
-          const reader = new omggif.GifReader(new Uint8Array(buf))
+          // omggif exports GifReader directly (not as omggif.GifReader)
+          const GifReaderClass = (typeof GifReader !== 'undefined') ? GifReader
+                               : (typeof omggif !== 'undefined' && omggif.GifReader) ? omggif.GifReader
+                               : null
+          log(`GifReader=${typeof GifReader} omggif=${typeof omggif}`)
+          if (!GifReaderClass) throw new Error('GIF library not loaded')
+          const reader = new GifReaderClass(new Uint8Array(buf))
           const w = reader.width, h = reader.height
           const nFrames = reader.numFrames()
           log(`gif frames=${nFrames} ${w}x${h}`)
