@@ -17,8 +17,6 @@
       position: fixed !important; top: 0 !important; left: 0 !important;
       width: 100% !important; height: 100% !important; object-fit: cover !important;
     }
-    /* Un-mirror camera feed — MindAR flips it on some Android devices */
-    video:not([id]) { transform: scaleX(-1) !important; }
     body > div:not(#ui):not(#hint):not(#controls):not(#media-status) {
       position: fixed !important; top: 0 !important; left: 0 !important;
       width: 100% !important; height: 100% !important;
@@ -53,7 +51,6 @@
       color: #fff; font-size: 14px; padding: 10px 20px; border-radius: 20px;
     }
 
-    /* Media status card */
     #media-status {
       position: fixed;
       bottom: calc(env(safe-area-inset-bottom, 0px) + 100px);
@@ -121,6 +118,11 @@
 </div>
 
 <script>
+// Register a component that hides a plane until explicitly shown
+AFRAME.registerComponent('hide-until-ready', {
+  init() { this.el.setAttribute('opacity', '0') }
+})
+
 const params       = new URLSearchParams(location.search)
 const SUPABASE_URL = params.get('u')
 const SUPABASE_KEY = params.get('k')
@@ -149,13 +151,8 @@ function setStatus(marker, state) {
   if (!marker || state === 'hidden') { mediaStatus.classList.remove('visible'); return }
   msThumb.src         = marker.image_url || ''
   msTitle.textContent = marker.title || 'Bild erkannt'
-  if (state === 'loading') {
-    msDot.className = 'pulse'; msLabel.textContent = 'Lädt…'
-  } else if (state === 'playing') {
-    msDot.className = 'green'; msLabel.textContent = 'Wird abgespielt'
-  } else {
-    msDot.className = 'pulse'; msLabel.textContent = 'Erkannt'
-  }
+  msDot.className     = state === 'playing' ? 'green' : 'pulse'
+  msLabel.textContent = state === 'loading' ? 'Lädt…' : state === 'playing' ? 'Wird abgespielt' : 'Erkannt'
   mediaStatus.classList.add('visible')
 }
 
@@ -195,7 +192,7 @@ function buildScene(markers) {
   scene.setAttribute('mindar-image',
     `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.0001; filterBeta: 10000; warmupTolerance: 5; missTolerance: 20`)
   scene.setAttribute('color-space', 'sRGB')
-  scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true')
+  scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true; alpha: true')
   scene.setAttribute('vr-mode-ui', 'enabled: false')
   scene.setAttribute('device-orientation-permission-ui', 'enabled: false')
   scene.setAttribute('embedded', '')
@@ -208,70 +205,67 @@ function buildScene(markers) {
     const isGif = marker.media_type === 'gif' || (marker.video_url || '').endsWith('.gif')
     const id    = `ar-media-${index}`
 
+    // Let MindAR handle entity visibility — we control plane opacity instead
     const target = document.createElement('a-entity')
     target.setAttribute('mindar-image-target', `targetIndex: ${index}`)
-    target.setAttribute('visible', 'false')
 
     if (isGif) {
-      // GIF as <img> in assets — a-image will show the first frame at least
-      // For animation: we update the texture via a canvas loop
       const img = document.createElement('img')
-      img.id          = id
-      img.src         = marker.video_url
-      img.crossOrigin = 'anonymous'
+      img.id = id; img.src = marker.video_url; img.crossOrigin = 'anonymous'
       assets.appendChild(img)
 
+      // Start with opacity 0 — reveal once we have a texture
       const plane = document.createElement('a-image')
       plane.setAttribute('src', `#${id}`)
-      plane.setAttribute('width',  '1')
+      plane.setAttribute('width', '1')
       plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
       plane.setAttribute('transparent', 'true')
+      plane.setAttribute('opacity', '0')
 
       img.addEventListener('load', () => {
         if (img.naturalWidth && img.naturalHeight)
           plane.setAttribute('height', String(img.naturalHeight / img.naturalWidth))
       })
 
-      // Animate: after scene ready, draw img→canvas→texture each frame
-      scene.addEventListener('arReady', () => {
+      // Animate GIF: draw img → canvas → CanvasTexture each frame
+      // img must be in the DOM (even hidden) for the browser to animate it
+      const startAnimation = () => {
         const mesh = plane.getObject3D('mesh')
-        if (!mesh) return
+        if (!mesh) { setTimeout(startAnimation, 100); return }
+
         const canvas = document.createElement('canvas')
-        canvas.width = img.naturalWidth || 512
+        canvas.width  = img.naturalWidth  || 512
         canvas.height = img.naturalHeight || 512
         const ctx = canvas.getContext('2d')
         const tex = new THREE.CanvasTexture(canvas)
-        tex.flipY = false
-        mesh.material.map = tex
+
+        mesh.material.map         = tex
         mesh.material.transparent = true
         mesh.material.needsUpdate = true
+        plane.setAttribute('opacity', '1')
+
         const tick = () => {
-          if (img.complete) {
-            ctx.clearRect(0, 0, canvas.width, canvas.height)
-            ctx.drawImage(img, 0, 0)
-            tex.needsUpdate = true
-          }
+          ctx.clearRect(0, 0, canvas.width, canvas.height)
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+          tex.needsUpdate = true
           requestAnimationFrame(tick)
         }
         tick()
-      }, { once: true })
-
-      target.appendChild(plane)
+      }
 
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
-        target.setAttribute('visible', 'true')
         setStatus(marker, 'playing')
-      })
-      target.addEventListener('targetLost', () => {
-        target.setAttribute('visible', 'false')
-        hint.style.opacity = '1'
-        setStatus(marker, 'hidden')
-      })
+        if (img.complete && img.naturalWidth) startAnimation()
+        else img.addEventListener('load', startAnimation, { once: true })
+      }, { once: true })
+
+      target.addEventListener('targetFound', () => { hint.style.opacity = '0'; setStatus(marker, 'playing') })
+      target.addEventListener('targetLost',  () => { hint.style.opacity = '1'; setStatus(marker, 'hidden') })
+      target.appendChild(plane)
 
     } else {
-      // Video: autoplay + muted + playsinline — browser starts it without user gesture
       const video = document.createElement('video')
       video.id = id
       video.setAttribute('autoplay', '')
@@ -280,52 +274,56 @@ function buildScene(markers) {
       video.setAttribute('playsinline', '')
       video.setAttribute('webkit-playsinline', '')
       video.setAttribute('crossorigin', 'anonymous')
-      video.muted     = true
-      video.loop      = true
+      video.muted      = true
+      video.loop       = true
       video.playsInline = true
-      video.src       = marker.video_url
+      video.src        = marker.video_url
       videoEls.push(video)
       assets.appendChild(video)
 
+      // Start with opacity 0 — reveal once video is playing
       const plane = document.createElement('a-video')
       plane.setAttribute('src', `#${id}`)
-      plane.setAttribute('width',  '1')
+      plane.setAttribute('width', '1')
       plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
       plane.setAttribute('transparent', 'true')
-      // Black fallback so plane is invisible (not white) before video loads
-      plane.setAttribute('color', '#000000')
+      plane.setAttribute('opacity', '0')
 
       video.addEventListener('loadedmetadata', () => {
         if (video.videoWidth && video.videoHeight)
           plane.setAttribute('height', String(video.videoHeight / video.videoWidth))
       }, { once: true })
 
-      target.appendChild(plane)
-
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
         setStatus(marker, 'loading')
 
-        const show = () => {
-          target.setAttribute('visible', 'true')
+        const reveal = () => {
+          plane.setAttribute('opacity', '1')
           setStatus(marker, 'playing')
         }
 
         if (!video.paused) {
-          show()
+          reveal()
         } else {
-          video.play().then(show).catch(() => {
-            // still show — video may play without resolving cleanly on some devices
-            show()
+          video.play().then(reveal).catch(() => {
+            // On some devices play() rejects even when actually playing
+            setTimeout(() => {
+              if (!video.paused) reveal()
+              else setStatus(marker, 'loading')
+            }, 500)
           })
         }
       })
+
       target.addEventListener('targetLost', () => {
-        target.setAttribute('visible', 'false')
+        plane.setAttribute('opacity', '0')
         hint.style.opacity = '1'
         setStatus(marker, 'hidden')
       })
+
+      target.appendChild(plane)
     }
 
     scene.appendChild(target)
@@ -344,7 +342,7 @@ function buildScene(markers) {
     hint.style.display = 'flex'
     controls.style.display = 'flex'
     fixCameraSize()
-    // Extra attempt to start videos inside user-gesture context
+    // Play all videos inside user-gesture context
     videoEls.forEach(v => { v.muted = true; v.play().catch(() => {}) })
   })
 
@@ -358,7 +356,7 @@ function buildScene(markers) {
 
   stopBtn.onclick = () => {
     if (scene) { scene.remove(); scene = null }
-    videoEls.forEach(v => { v.pause() })
+    videoEls.forEach(v => v.pause())
     videoEls = []
     hint.style.display = 'none'
     controls.style.display = 'none'
@@ -372,12 +370,10 @@ function buildScene(markers) {
 
 function fixCameraSize() {
   setTimeout(() => {
-    document.querySelectorAll('video[id]').forEach(() => {}) // skip asset videos
     document.querySelectorAll('video:not([id])').forEach(v => {
       v.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;object-fit:cover!important;z-index:1!important;'
     })
     document.querySelectorAll('canvas').forEach(c => {
-      if (c.classList.contains('gif-canvas')) return
       c.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;'
     })
     document.querySelectorAll('a-scene > div, a-scene').forEach(el => {
