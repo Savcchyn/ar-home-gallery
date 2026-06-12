@@ -8,6 +8,7 @@
   <title>AR Home Gallery</title>
   <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gifler@0.1.0/gifler.min.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
@@ -246,61 +247,67 @@ function buildScene(markers) {
     target.setAttribute('visible', 'false')
 
     if (isGif) {
-      // Animated GIF: draw into an offscreen canvas each rAF tick,
-      // then use it as a Three.js CanvasTexture on an a-plane.
+      // Animated GIF via gifler — decodes each frame and draws to canvas
       const canvas = document.createElement('canvas')
       canvas.width  = 512
       canvas.height = 512
-      canvas.classList.add('gif-canvas')  // excluded from fixCameraSize
+      canvas.classList.add('gif-canvas')
       gifCanvases.push(canvas)
-      const ctx = canvas.getContext('2d')
 
-      const img = new Image()
-      img.crossOrigin = 'anonymous'
-      img.src = marker.video_url
+      let tex      = null
+      let gifAnim  = null
+      let texReady = false
 
-      let rafId  = null
-      let tex    = null
-
-      const drawFrame = () => {
-        if (img.complete && img.naturalWidth) {
-          ctx.clearRect(0, 0, canvas.width, canvas.height)
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-          if (tex) tex.needsUpdate = true
-        }
-        rafId = requestAnimationFrame(drawFrame)
-      }
-
-      // a-plane with flat shader + transparent material
+      // a-plane: start invisible, reveal only once texture is wired up
       const plane = document.createElement('a-plane')
       plane.setAttribute('width',  '1')
       plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
-      plane.setAttribute('rotation', '0 0 0')
-      plane.setAttribute('material', 'shader: flat; transparent: true; opacity: 1; side: double')
+      plane.setAttribute('material', 'shader: flat; transparent: true; opacity: 0; side: double; color: #ffffff')
 
-      img.addEventListener('load', () => {
-        if (img.naturalWidth && img.naturalHeight) {
-          const ar = img.naturalHeight / img.naturalWidth
-          plane.setAttribute('height', String(ar))
-          canvas.height = Math.round(512 * ar)
-        }
-      })
-
-      // Apply canvas texture once the plane's mesh exists
-      const applyTex = () => {
+      const wireTexture = () => {
         const mesh = plane.getObject3D('mesh')
-        if (!mesh) { setTimeout(applyTex, 100); return }
+        if (!mesh) { setTimeout(wireTexture, 100); return }
+        if (texReady) return
         tex = new THREE.CanvasTexture(canvas)
+        tex.flipY = false
         mesh.material.map = tex
         mesh.material.transparent = true
-        mesh.material.alphaTest = 0.01
+        mesh.material.alphaTest   = 0.01
+        mesh.material.opacity     = 1
         mesh.material.needsUpdate = true
+        texReady = true
+        plane.setAttribute('material', 'opacity', '1')
       }
-      plane.addEventListener('materialtextureloaded', applyTex)
-      plane.addEventListener('loaded', applyTex)
-      // Fallback: try after scene loads
-      scene.addEventListener('loaded', applyTex)
+      plane.addEventListener('loaded', wireTexture)
+      scene.addEventListener('loaded', wireTexture)
+
+      // Start gifler: it calls our callback on every decoded frame
+      const startGif = () => {
+        if (gifAnim) return
+        gifler(marker.video_url).animate(canvas)
+        gifAnim = true
+
+        // After first frame, read dimensions and update texture each frame
+        const origAnimate = canvas.getContext('2d')
+        // gifler draws directly to our canvas; we just need to mark tex dirty
+        const tick = () => {
+          if (tex) tex.needsUpdate = true
+          requestAnimationFrame(tick)
+        }
+        tick()
+
+        // Set aspect ratio from canvas once gifler populates it
+        const waitForDims = () => {
+          if (canvas.width > 1 && canvas.height > 1) {
+            plane.setAttribute('height', String(canvas.height / canvas.width))
+            wireTexture()
+          } else {
+            setTimeout(waitForDims, 50)
+          }
+        }
+        waitForDims()
+      }
 
       target.appendChild(plane)
 
@@ -308,11 +315,10 @@ function buildScene(markers) {
         hint.style.opacity = '0'
         target.setAttribute('visible', 'true')
         setStatus(marker, 'playing')
-        if (!rafId) drawFrame()
+        startGif()
       })
       target.addEventListener('targetLost', () => {
         target.setAttribute('visible', 'false')
-        if (rafId) { cancelAnimationFrame(rafId); rafId = null }
         hint.style.opacity = '1'
         setStatus(marker, 'hidden')
       })
