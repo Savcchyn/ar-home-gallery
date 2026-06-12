@@ -4,12 +4,41 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>AR Home Gallery</title>
   <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: #000;
+      overflow: hidden;
+      font-family: system-ui, sans-serif;
+    }
+
+    /* Force MindAR camera video + canvas to fill screen */
+    a-scene,
+    a-scene canvas,
+    a-scene video,
+    .a-canvas,
+    .mindar-ui-overlay,
+    .mindar-ui-overlay > video {
+      position: fixed !important;
+      top: 0 !important; left: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      object-fit: cover !important;
+    }
+
+    /* MindAR internally creates a container — force it fullscreen too */
+    body > div:not(#ui):not(#hint):not(#controls) {
+      position: fixed !important;
+      top: 0 !important; left: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+    }
 
     #ui {
       position: fixed; inset: 0; z-index: 100;
@@ -17,7 +46,6 @@
       align-items: center; justify-content: center;
       background: #000; color: #fff;
     }
-
     #ui.hidden { display: none; }
 
     .spinner {
@@ -31,12 +59,12 @@
     @keyframes spin { to { transform: rotate(360deg) } }
 
     #ui p { color: #c8a97e; font-size: 15px; }
-    #ui small { color: #666; font-size: 12px; margin-top: 8px; }
+    #ui small { color: #666; font-size: 12px; margin-top: 8px; text-align: center; max-width: 260px; }
 
     #start-btn {
       background: #c8a97e; color: #0a0a0a;
       border: none; border-radius: 12px;
-      padding: 14px 36px; font-size: 16px; font-weight: 600;
+      padding: 16px 40px; font-size: 16px; font-weight: 600;
       cursor: pointer; margin-top: 24px;
       display: none;
     }
@@ -47,46 +75,46 @@
       display: none;
     }
 
-    #controls {
-      position: fixed; bottom: 40px; left: 0; right: 0;
-      display: flex; justify-content: center; align-items: center;
-      gap: 16px; z-index: 200; display: none;
+    #hint {
+      position: fixed; top: env(safe-area-inset-top, 40px); left: 0; right: 0;
+      display: none; justify-content: center;
+      z-index: 200; padding-top: 12px;
+    }
+    #hint span {
+      background: rgba(0,0,0,0.55);
+      backdrop-filter: blur(10px);
+      color: #fff; font-size: 14px;
+      padding: 10px 20px; border-radius: 20px;
     }
 
+    #controls {
+      position: fixed;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
+      left: 0; right: 0;
+      display: none;
+      justify-content: center; align-items: center;
+      gap: 16px; z-index: 200;
+    }
     #controls button {
       background: rgba(0,0,0,0.6);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255,255,255,0.2);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.25);
       color: #fff; border-radius: 50%;
-      width: 48px; height: 48px;
+      width: 50px; height: 50px;
       font-size: 20px; cursor: pointer;
       display: flex; align-items: center; justify-content: center;
     }
-
     #stop-btn {
-      border-radius: 24px !important;
+      border-radius: 25px !important;
       width: auto !important;
-      padding: 0 24px;
+      padding: 0 28px;
       font-size: 14px !important;
-    }
-
-    #hint {
-      position: fixed; top: 40px; left: 0; right: 0;
-      display: flex; justify-content: center;
-      z-index: 200; display: none;
-    }
-
-    #hint span {
-      background: rgba(0,0,0,0.5);
-      backdrop-filter: blur(8px);
-      color: #fff; font-size: 14px;
-      padding: 10px 20px; border-radius: 20px;
+      font-weight: 600;
     }
   </style>
 </head>
 <body>
 
-<!-- Loading / Start UI -->
 <div id="ui">
   <div class="spinner" id="spinner"></div>
   <p id="status-text">Lädt...</p>
@@ -95,31 +123,28 @@
   <div id="error-msg"></div>
 </div>
 
-<!-- Hint overlay -->
-<div id="hint"><span>Kamera auf ein Bild richten</span></div>
+<div id="hint"><span>📷 Kamera auf ein Bild richten</span></div>
 
-<!-- Controls -->
 <div id="controls">
-  <button id="mute-btn" title="Ton">🔇</button>
+  <button id="mute-btn">🔇</button>
   <button id="stop-btn">Beenden</button>
 </div>
 
 <script>
-// Read Supabase config from URL params
 const params = new URLSearchParams(location.search)
 const SUPABASE_URL = params.get('u')
 const SUPABASE_KEY = params.get('k')
 
-const ui = document.getElementById('ui')
-const spinner = document.getElementById('spinner')
-const statusText = document.getElementById('status-text')
+const ui        = document.getElementById('ui')
+const spinner   = document.getElementById('spinner')
+const statusText= document.getElementById('status-text')
 const statusSub = document.getElementById('status-sub')
-const startBtn = document.getElementById('start-btn')
-const errorMsg = document.getElementById('error-msg')
-const controls = document.getElementById('controls')
-const hint = document.getElementById('hint')
-const muteBtn = document.getElementById('mute-btn')
-const stopBtn = document.getElementById('stop-btn')
+const startBtn  = document.getElementById('start-btn')
+const errorMsg  = document.getElementById('error-msg')
+const controls  = document.getElementById('controls')
+const hint      = document.getElementById('hint')
+const muteBtn   = document.getElementById('mute-btn')
+const stopBtn   = document.getElementById('stop-btn')
 
 let scene = null
 let videoEls = []
@@ -137,40 +162,35 @@ async function fetchMarkers() {
     `${SUPABASE_URL}/rest/v1/markers?select=*&active=eq.true&order=created_at.desc`,
     { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } }
   )
-  if (!res.ok) throw new Error('Supabase fetch failed: ' + res.status)
+  if (!res.ok) throw new Error('Fehler ' + res.status)
   return res.json()
 }
 
 async function init() {
   if (!SUPABASE_URL || !SUPABASE_KEY) {
-    showError('Konfiguration fehlt. Bitte über den QR Code öffnen.')
+    showError('Konfiguration fehlt — bitte QR Code neu scannen.')
     return
   }
-
   statusText.textContent = 'Marker werden geladen...'
-
   let markers
   try {
     markers = await fetchMarkers()
   } catch(e) {
-    showError('Marker konnten nicht geladen werden: ' + e.message)
+    showError('Verbindung fehlgeschlagen: ' + e.message)
     return
   }
-
   if (!markers.length) {
     showError('Keine aktiven Marker gefunden.')
     return
   }
-
   spinner.style.display = 'none'
-  statusText.textContent = 'AR Gallery'
-  statusSub.textContent = `${markers.length} Bild${markers.length !== 1 ? 'er' : ''} verfügbar — halte die Kamera auf ein Bild`
+  statusText.textContent = 'AR Home Gallery'
+  statusSub.textContent = `${markers.length} Bild${markers.length !== 1 ? 'er' : ''} verfügbar · Halte die Kamera auf ein Bild an der Wand`
   startBtn.style.display = 'block'
-
-  startBtn.addEventListener('click', () => {
+  startBtn.onclick = () => {
     ui.classList.add('hidden')
     buildScene(markers)
-  })
+  }
 }
 
 function buildScene(markers) {
@@ -184,60 +204,63 @@ function buildScene(markers) {
   scene.setAttribute('vr-mode-ui', 'enabled: false')
   scene.setAttribute('device-orientation-permission-ui', 'enabled: false')
   scene.setAttribute('embedded', '')
+  scene.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;z-index:10;'
 
   const assets = document.createElement('a-assets')
-  assets.setAttribute('timeout', '10000')
+  assets.setAttribute('timeout', '15000')
 
   markers.forEach((marker, index) => {
-    const isGif = marker.media_type === 'gif' || marker.video_url?.endsWith('.gif')
-    const mediaId = `media-${index}`
-
-    let mediaEl, planeEl
-
-    if (isGif) {
-      mediaEl = document.createElement('img')
-      mediaEl.id = mediaId
-      mediaEl.src = marker.video_url
-      mediaEl.crossOrigin = 'anonymous'
-      assets.appendChild(mediaEl)
-
-      planeEl = document.createElement('a-image')
-      planeEl.setAttribute('src', `#${mediaId}`)
-      planeEl.setAttribute('width', '1')
-      planeEl.setAttribute('height', '1')
-      planeEl.setAttribute('transparent', 'true')
-    } else {
-      mediaEl = document.createElement('video')
-      mediaEl.id = mediaId
-      mediaEl.src = marker.video_url
-      mediaEl.loop = true
-      mediaEl.muted = true
-      mediaEl.playsInline = true
-      mediaEl.setAttribute('playsinline', '')
-      mediaEl.setAttribute('webkit-playsinline', '')
-      mediaEl.crossOrigin = 'anonymous'
-      mediaEl.preload = 'auto'
-      videoEls.push(mediaEl)
-      assets.appendChild(mediaEl)
-
-      planeEl = document.createElement('a-video')
-      planeEl.setAttribute('src', `#${mediaId}`)
-      planeEl.setAttribute('width', '1')
-      planeEl.setAttribute('height', '1')
-      planeEl.setAttribute('transparent', 'true')
-    }
+    const isGif = marker.media_type === 'gif' || (marker.video_url || '').endsWith('.gif')
+    const id = `ar-media-${index}`
 
     const target = document.createElement('a-entity')
     target.setAttribute('mindar-image-target', `targetIndex: ${index}`)
-    target.appendChild(planeEl)
 
-    if (!isGif) {
+    if (isGif) {
+      const img = document.createElement('img')
+      img.id = id
+      img.src = marker.video_url
+      img.crossOrigin = 'anonymous'
+      assets.appendChild(img)
+
+      const plane = document.createElement('a-image')
+      plane.setAttribute('src', `#${id}`)
+      plane.setAttribute('width', '1')
+      plane.setAttribute('height', '1')
+      plane.setAttribute('position', '0 0 0')
+      plane.setAttribute('transparent', 'true')
+      target.appendChild(plane)
+
+    } else {
+      const video = document.createElement('video')
+      video.id = id
+      video.src = marker.video_url
+      video.setAttribute('loop', '')
+      video.setAttribute('muted', '')
+      video.setAttribute('playsinline', '')
+      video.setAttribute('webkit-playsinline', '')
+      video.setAttribute('autoplay', '')
+      video.setAttribute('crossorigin', 'anonymous')
+      video.muted = true
+      video.loop = true
+      video.playsInline = true
+      videoEls.push(video)
+      assets.appendChild(video)
+
+      const plane = document.createElement('a-video')
+      plane.setAttribute('src', `#${id}`)
+      plane.setAttribute('width', '1')
+      plane.setAttribute('height', '1')
+      plane.setAttribute('position', '0 0 0')
+      plane.setAttribute('transparent', 'true')
+      target.appendChild(plane)
+
+      // Play on targetFound — try multiple times if needed
       target.addEventListener('targetFound', () => {
-        mediaEl.play().catch(() => {})
+        const tryPlay = () => video.play().catch(() => setTimeout(tryPlay, 200))
+        tryPlay()
       })
-      target.addEventListener('targetLost', () => {
-        mediaEl.pause()
-      })
+      target.addEventListener('targetLost', () => video.pause())
     }
 
     scene.appendChild(target)
@@ -245,28 +268,30 @@ function buildScene(markers) {
 
   scene.appendChild(assets)
 
-  const camera = document.createElement('a-camera')
-  camera.setAttribute('position', '0 0 0')
-  camera.setAttribute('look-controls', 'enabled: false')
-  scene.appendChild(camera)
+  const cam = document.createElement('a-camera')
+  cam.setAttribute('position', '0 0 0')
+  cam.setAttribute('look-controls', 'enabled: false')
+  scene.appendChild(cam)
 
   document.body.appendChild(scene)
 
+  // After scene is running, fix camera video size
   scene.addEventListener('arReady', () => {
     hint.style.display = 'flex'
     controls.style.display = 'flex'
+    fixCameraSize()
   })
 
-  // Stop + mute controls
-  muteBtn.addEventListener('click', () => {
+  scene.addEventListener('loaded', fixCameraSize)
+
+  muteBtn.onclick = () => {
     muted = !muted
     videoEls.forEach(v => { v.muted = muted })
     muteBtn.textContent = muted ? '🔇' : '🔊'
-  })
+  }
 
-  stopBtn.addEventListener('click', () => {
-    scene.remove()
-    scene = null
+  stopBtn.onclick = () => {
+    if (scene) { scene.remove(); scene = null }
     videoEls.forEach(v => { v.pause(); v.currentTime = 0 })
     videoEls = []
     hint.style.display = 'none'
@@ -274,8 +299,23 @@ function buildScene(markers) {
     ui.classList.remove('hidden')
     spinner.style.display = 'none'
     startBtn.style.display = 'block'
-    statusText.textContent = 'AR Gallery'
-  })
+    statusText.textContent = 'AR Home Gallery'
+  }
+}
+
+function fixCameraSize() {
+  // Force all video/canvas elements to cover the full viewport
+  setTimeout(() => {
+    document.querySelectorAll('video:not([id])').forEach(v => {
+      v.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;object-fit:cover!important;z-index:1!important;'
+    })
+    document.querySelectorAll('canvas').forEach(c => {
+      c.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;'
+    })
+    document.querySelectorAll('a-scene > div, a-scene').forEach(el => {
+      el.style.cssText += ';width:100%!important;height:100%!important;'
+    })
+  }, 500)
 }
 
 init()
