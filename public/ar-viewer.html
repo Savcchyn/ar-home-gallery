@@ -10,25 +10,20 @@
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body {
-      width: 100vw; height: 100vh;
-      background: #000; overflow: hidden;
-      font-family: system-ui, sans-serif;
-      display: block !important;
-    }
+    html, body { width: 100%; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
 
-    /* Nuclear fullscreen: everything that isn't UI sits at 0,0 full viewport */
-    body > *:not(#ui):not(#hint):not(#controls):not(#media-status):not(#debug),
-    body > *:not(#ui):not(#hint):not(#controls):not(#media-status):not(#debug) > *,
-    body > *:not(#ui):not(#hint):not(#controls):not(#media-status):not(#debug) > * > * {
+    /* MindAR camera + WebGL canvas fullscreen */
+    .mindar-ui-overlay,
+    .mindar-ui-overlay video,
+    a-scene,
+    a-scene canvas {
       position: fixed !important;
       top: 0 !important; left: 0 !important;
-      width: 100vw !important; height: 100vh !important;
-      display: block !important;
+      width: 100% !important; height: 100% !important;
     }
-    video { object-fit: cover !important; }
-    canvas { z-index: 2 !important; }
+    .mindar-ui-overlay video { object-fit: cover !important; }
 
+    /* ── Splash ── */
     #ui {
       position: fixed; inset: 0; z-index: 100;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -49,6 +44,7 @@
     }
     #error-msg { color: #f87171; font-size: 13px; text-align: center; max-width: 280px; margin-top: 12px; display: none; }
 
+    /* ── Scan hint ── */
     #hint {
       position: fixed; top: env(safe-area-inset-top, 40px); left: 0; right: 0;
       display: none; justify-content: center; z-index: 200; padding-top: 12px; transition: opacity 0.4s;
@@ -58,6 +54,7 @@
       color: #fff; font-size: 14px; padding: 10px 20px; border-radius: 20px;
     }
 
+    /* ── Media status ── */
     #media-status {
       position: fixed;
       bottom: calc(env(safe-area-inset-bottom, 0px) + 100px);
@@ -82,7 +79,7 @@
     @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.3} }
     #ms-label { color: rgba(255,255,255,0.5); font-size: 11px; }
 
-    /* Debug panel */
+    /* ── Debug ── */
     #debug {
       position: fixed; top: 60px; right: 10px; z-index: 400;
       background: rgba(0,0,0,0.85); color: #0f0; font-size: 10px;
@@ -90,6 +87,7 @@
       max-width: 200px; line-height: 1.6; display: none;
     }
 
+    /* ── Controls ── */
     #controls {
       position: fixed; bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
       left: 0; right: 0; display: none;
@@ -115,7 +113,6 @@
 </div>
 
 <div id="hint"><span>📷 Kamera auf ein Bild richten</span></div>
-
 <div id="debug"></div>
 
 <div id="media-status">
@@ -135,10 +132,8 @@
 </div>
 
 <script>
-// Register a component that hides a plane until explicitly shown
-AFRAME.registerComponent('hide-until-ready', {
-  init() { this.el.setAttribute('opacity', '0') }
-})
+const dbg = document.getElementById('debug')
+function log(msg) { dbg.style.display = 'block'; dbg.innerHTML = msg + '<br>' + dbg.innerHTML }
 
 const params       = new URLSearchParams(location.search)
 const SUPABASE_URL = params.get('u')
@@ -159,12 +154,6 @@ const msThumb     = document.getElementById('ms-thumb')
 const msTitle     = document.getElementById('ms-title')
 const msDot       = document.getElementById('ms-dot')
 const msLabel     = document.getElementById('ms-label')
-
-const dbg = document.getElementById('debug')
-function log(msg) {
-  dbg.style.display = 'block'
-  dbg.innerHTML = msg + '<br>' + dbg.innerHTML
-}
 
 let scene    = null
 let videoEls = []
@@ -218,8 +207,8 @@ function buildScene(markers) {
   scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true; alpha: true')
   scene.setAttribute('vr-mode-ui', 'enabled: false')
   scene.setAttribute('device-orientation-permission-ui', 'enabled: false')
-  // No 'embedded' — let A-Frame size the canvas itself
-  scene.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;z-index:10;'
+  scene.setAttribute('embedded', '')
+  scene.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;z-index:10;'
 
   const assets = document.createElement('a-assets')
   assets.setAttribute('timeout', '30000')
@@ -228,55 +217,53 @@ function buildScene(markers) {
     const isGif = marker.media_type === 'gif' || (marker.video_url || '').endsWith('.gif')
     const id    = `ar-media-${index}`
 
-    // Let MindAR handle entity visibility — we control plane opacity instead
     const target = document.createElement('a-entity')
     target.setAttribute('mindar-image-target', `targetIndex: ${index}`)
 
     if (isGif) {
-      // Add img directly to body so the browser actually animates the GIF frames
+      // GIF img in body (1px hidden) so browser animates it
       const img = document.createElement('img')
       img.crossOrigin = 'anonymous'
       img.src = marker.video_url
-      img.style.cssText = 'position:fixed;top:-2px;left:-2px;width:1px;height:1px;opacity:0;pointer-events:none;'
+      img.style.cssText = 'position:fixed;top:-2px;left:-2px;width:1px;height:1px;opacity:0.01;pointer-events:none;z-index:-1;'
       document.body.appendChild(img)
 
-      // a-plane with NO src — we manage the texture entirely ourselves
+      // a-plane with no src — we apply CanvasTexture manually
       const plane = document.createElement('a-plane')
       plane.setAttribute('width', '1')
       plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
-      plane.setAttribute('material', 'shader: flat; transparent: true; opacity: 0; color: #000000; side: double')
+      plane.setAttribute('material', 'shader:flat;transparent:true;opacity:0;side:double')
+      target.appendChild(plane)
 
-      let animStarted = false
+      let started = false
 
-      const startAnimation = () => {
-        if (animStarted) return
+      const startAnim = () => {
+        if (started) return
         const mesh = plane.getObject3D('mesh')
-        if (!mesh) { setTimeout(startAnimation, 80); return }
-        animStarted = true
+        if (!mesh) { setTimeout(startAnim, 100); return }
+        started = true
 
         const w = img.naturalWidth  || 512
         const h = img.naturalHeight || 512
-        plane.setAttribute('width',  '1')
         plane.setAttribute('height', String(h / w))
 
         const canvas = document.createElement('canvas')
         canvas.width = w; canvas.height = h
         const ctx = canvas.getContext('2d')
 
+        // Replace material completely so A-Frame can't override it
         const tex = new THREE.CanvasTexture(canvas)
-        // Replace A-Frame's material completely
         mesh.material = new THREE.MeshBasicMaterial({
-          map: tex, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide
+          map: tex, transparent: true, alphaTest: 0.01,
+          side: THREE.DoubleSide, depthWrite: false
         })
 
-        log(`GIF anim start ${w}x${h}`)
-
+        log(`anim ${w}x${h}`)
         const tick = () => {
-          // Red background so we can confirm canvas is rendering
-          ctx.fillStyle = 'red'
+          ctx.fillStyle = '#ff0000'   // red bg — confirms canvas renders
           ctx.fillRect(0, 0, w, h)
-          ctx.drawImage(img, 0, 0, w, h)
+          if (img.complete && img.naturalWidth) ctx.drawImage(img, 0, 0, w, h)
           tex.needsUpdate = true
           requestAnimationFrame(tick)
         }
@@ -286,169 +273,102 @@ function buildScene(markers) {
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
         setStatus(marker, 'playing')
-        log(`GIF found complete=${img.complete} w=${img.naturalWidth}`)
-        if (img.complete && img.naturalWidth) startAnimation()
-        else img.addEventListener('load', startAnimation, { once: true })
+        log(`found gif complete=${img.complete}`)
+        if (img.complete && img.naturalWidth) startAnim()
+        else img.addEventListener('load', startAnim, { once: true })
       })
       target.addEventListener('targetLost', () => {
-        hint.style.opacity = '1'
-        setStatus(marker, 'hidden')
+        hint.style.opacity = '1'; setStatus(marker, 'hidden')
       })
-      target.appendChild(plane)
 
     } else {
       const video = document.createElement('video')
       video.id = id
-      video.setAttribute('autoplay', '')
-      video.setAttribute('loop', '')
-      video.setAttribute('muted', '')
-      video.setAttribute('playsinline', '')
-      video.setAttribute('webkit-playsinline', '')
-      video.setAttribute('crossorigin', 'anonymous')
-      video.muted      = true
-      video.loop       = true
-      video.playsInline = true
-      video.src        = marker.video_url
+      video.setAttribute('autoplay', ''); video.setAttribute('loop', '')
+      video.setAttribute('muted', ''); video.setAttribute('playsinline', '')
+      video.setAttribute('webkit-playsinline', ''); video.setAttribute('crossorigin', 'anonymous')
+      video.muted = true; video.loop = true; video.playsInline = true
+      video.src = marker.video_url
       videoEls.push(video)
       assets.appendChild(video)
 
-      // Start with opacity 0 — reveal once video is playing
       const plane = document.createElement('a-video')
       plane.setAttribute('src', `#${id}`)
-      plane.setAttribute('width', '1')
-      plane.setAttribute('height', '1')
+      plane.setAttribute('width', '1'); plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
-      plane.setAttribute('transparent', 'true')
-      plane.setAttribute('opacity', '0')
+      plane.setAttribute('transparent', 'true'); plane.setAttribute('opacity', '0')
+      plane.setAttribute('color', '#000000')
 
       video.addEventListener('loadedmetadata', () => {
         if (video.videoWidth && video.videoHeight)
           plane.setAttribute('height', String(video.videoHeight / video.videoWidth))
       }, { once: true })
 
+      target.appendChild(plane)
+
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
-        setStatus(marker, 'loading')
-        log(`FOUND idx=${index} paused=${video.paused} ready=${video.readyState} err=${video.error?.code}`)
-
-        const reveal = () => {
-          plane.setAttribute('opacity', '1')
-          setStatus(marker, 'playing')
-          log('PLAYING opacity=1')
-        }
-
-        if (!video.paused) {
-          log('already playing → reveal')
-          reveal()
-        } else {
-          video.play()
-            .then(() => { log('play() resolved'); reveal() })
-            .catch(e => {
-              log('play() FAIL: ' + e.message)
-              setTimeout(() => {
-                log(`retry paused=${video.paused}`)
-                if (!video.paused) reveal()
-              }, 600)
-            })
+        log(`found vid paused=${video.paused}`)
+        if (!video.paused) { plane.setAttribute('opacity','1'); setStatus(marker,'playing') }
+        else {
+          setStatus(marker, 'loading')
+          video.play().then(() => { plane.setAttribute('opacity','1'); setStatus(marker,'playing') })
+               .catch(e => log('play fail:'+e.message))
         }
       })
-
       target.addEventListener('targetLost', () => {
-        plane.setAttribute('opacity', '0')
-        hint.style.opacity = '1'
-        setStatus(marker, 'hidden')
-        log('LOST')
+        plane.setAttribute('opacity', '0'); hint.style.opacity = '1'; setStatus(marker, 'hidden')
       })
-
-      target.appendChild(plane)
     }
 
     scene.appendChild(target)
   })
 
   scene.appendChild(assets)
-
   const cam = document.createElement('a-camera')
-  cam.setAttribute('position', '0 0 0')
-  cam.setAttribute('look-controls', 'enabled: false')
+  cam.setAttribute('position', '0 0 0'); cam.setAttribute('look-controls', 'enabled: false')
   scene.appendChild(cam)
-
   document.body.appendChild(scene)
 
   scene.addEventListener('arReady', () => {
-    hint.style.display = 'flex'
-    controls.style.display = 'flex'
-    fixCameraSize()
+    hint.style.display = 'flex'; controls.style.display = 'flex'
     log(`arReady videos=${videoEls.length}`)
-    videoEls.forEach((v, i) => {
-      v.muted = true
-      v.play()
-        .then(() => log(`pre-play ${i} ok`))
-        .catch(e => log(`pre-play ${i} fail: ${e.message}`))
-    })
+    fixCameraSize()
+    videoEls.forEach((v,i) => v.play().then(()=>log(`v${i} ok`)).catch(e=>log(`v${i} fail:${e.message}`)))
   })
-
   scene.addEventListener('loaded', fixCameraSize)
 
   muteBtn.onclick = () => {
-    muted = !muted
-    videoEls.forEach(v => { v.muted = muted })
+    muted = !muted; videoEls.forEach(v => v.muted = muted)
     muteBtn.textContent = muted ? '🔇' : '🔊'
   }
-
   stopBtn.onclick = () => {
     if (scene) { scene.remove(); scene = null }
-    videoEls.forEach(v => v.pause())
-    videoEls = []
-    hint.style.display = 'none'
-    controls.style.display = 'none'
-    setStatus(null, 'hidden')
-    ui.classList.remove('hidden')
-    spinner.style.display = 'none'
-    startBtn.style.display = 'block'
+    videoEls.forEach(v => v.pause()); videoEls = []
+    hint.style.display = 'none'; controls.style.display = 'none'
+    setStatus(null, 'hidden'); ui.classList.remove('hidden')
+    spinner.style.display = 'none'; startBtn.style.display = 'block'
     statusText.textContent = 'AR Home Gallery'
   }
 }
 
-const SKIP_IDS = new Set(['ui','hint','controls','media-status','debug'])
-const SKIP_TAGS = new Set(['A-ENTITY','A-CAMERA','A-ASSETS','A-SCENE','SCRIPT','STYLE'])
-
-function forceFullscreen() {
-  const W = window.innerWidth, H = window.innerHeight
-  const fs = `position:fixed!important;top:0!important;left:0!important;width:${W}px!important;height:${H}px!important;overflow:hidden!important;display:block!important;`
-
-  // Walk every element in document
-  document.querySelectorAll('*').forEach(el => {
-    if (SKIP_IDS.has(el.id)) return
-    if (SKIP_TAGS.has(el.tagName)) return
-    if (el.closest('#ui,#hint,#controls,#media-status,#debug')) return
-
-    if (el.tagName === 'VIDEO' && !el.id) {
-      el.style.cssText = fs + `object-fit:cover!important;z-index:1!important;`
-    } else if (el.tagName === 'CANVAS') {
-      el.style.cssText = fs + `z-index:2!important;`
-    } else if (el.tagName === 'DIV') {
-      el.style.setProperty('position','fixed','important')
-      el.style.setProperty('top','0','important')
-      el.style.setProperty('left','0','important')
-      el.style.setProperty('width', W+'px','important')
-      el.style.setProperty('height', H+'px','important')
-      el.style.setProperty('display','block','important')
-    }
-  })
-
-  // Force A-Frame renderer to resize
-  if (scene && scene.renderer) {
-    scene.renderer.setSize(W, H)
-    scene.renderer.setPixelRatio(window.devicePixelRatio)
-  }
-}
-
 function fixCameraSize() {
-  [0, 200, 600, 1200, 2500].forEach(t => setTimeout(forceFullscreen, t))
-  new MutationObserver(() => setTimeout(forceFullscreen, 50))
-    .observe(document.body, { childList: true, subtree: false })
-  window.addEventListener('resize', forceFullscreen)
+  setTimeout(() => {
+    document.querySelectorAll('video:not([id])').forEach(v => {
+      v.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;object-fit:cover!important;z-index:1!important;'
+    })
+    document.querySelectorAll('canvas').forEach(c => {
+      c.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;z-index:2!important;'
+    })
+    // Force MindAR's container div
+    document.querySelectorAll('body > div:not(#ui):not(#hint):not(#controls):not(#media-status):not(#debug)').forEach(el => {
+      el.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;'
+    })
+    // Tell A-Frame renderer to resize
+    if (scene && scene.renderer) {
+      scene.renderer.setSize(window.innerWidth, window.innerHeight)
+    }
+  }, 300)
 }
 
 init()
