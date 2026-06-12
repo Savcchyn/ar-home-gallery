@@ -5,6 +5,7 @@ import LoginPage from './LoginPage.jsx'
 import Dashboard from './Dashboard.jsx'
 import UploadPage from './UploadPage.jsx'
 import QRPage from './QRPage.jsx'
+import MarkersPage from './MarkersPage.jsx'
 import AdminLayout from './AdminLayout.jsx'
 
 function ProtectedRoute({ children }) {
@@ -32,6 +33,7 @@ export default function AdminApp() {
               <Routes>
                 <Route index element={<Dashboard />} />
                 <Route path="upload" element={<UploadPage />} />
+                <Route path="markers" element={<MarkersPage />} />
                 <Route path="qr" element={<QRPage />} />
                 <Route path="*" element={<Navigate to="/admin" replace />} />
               </Routes>
