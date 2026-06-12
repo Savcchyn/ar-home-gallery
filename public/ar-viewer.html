@@ -32,14 +32,14 @@
       object-fit: cover !important;
     }
 
-    /* MindAR internally creates a container — force it fullscreen too */
-    body > div:not(#ui):not(#hint):not(#controls) {
+    body > div:not(#ui):not(#hint):not(#controls):not(#loading-badge) {
       position: fixed !important;
       top: 0 !important; left: 0 !important;
       width: 100% !important;
       height: 100% !important;
     }
 
+    /* ── Splash screen ── */
     #ui {
       position: fixed; inset: 0; z-index: 100;
       display: flex; flex-direction: column;
@@ -75,10 +75,12 @@
       display: none;
     }
 
+    /* ── Scan hint ── */
     #hint {
       position: fixed; top: env(safe-area-inset-top, 40px); left: 0; right: 0;
       display: none; justify-content: center;
       z-index: 200; padding-top: 12px;
+      transition: opacity 0.3s;
     }
     #hint span {
       background: rgba(0,0,0,0.55);
@@ -87,6 +89,35 @@
       padding: 10px 20px; border-radius: 20px;
     }
 
+    /* ── Loading badge (video buffering) ── */
+    #loading-badge {
+      position: fixed;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 100px);
+      left: 50%; transform: translateX(-50%);
+      z-index: 300;
+      background: rgba(0,0,0,0.6);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(200,169,126,0.3);
+      border-radius: 20px;
+      padding: 10px 20px;
+      display: flex; align-items: center; gap: 10px;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+    #loading-badge.visible { opacity: 1; }
+    #loading-badge .mini-spinner {
+      width: 16px; height: 16px;
+      border: 2px solid rgba(200,169,126,0.3);
+      border-top-color: #c8a97e;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      flex-shrink: 0;
+    }
+    #loading-badge span {
+      color: #c8a97e; font-size: 13px; white-space: nowrap;
+    }
+
+    /* ── Controls ── */
     #controls {
       position: fixed;
       bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
@@ -125,6 +156,11 @@
 
 <div id="hint"><span>📷 Kamera auf ein Bild richten</span></div>
 
+<div id="loading-badge">
+  <div class="mini-spinner"></div>
+  <span>Video wird geladen…</span>
+</div>
+
 <div id="controls">
   <button id="mute-btn">🔇</button>
   <button id="stop-btn">Beenden</button>
@@ -135,20 +171,27 @@ const params = new URLSearchParams(location.search)
 const SUPABASE_URL = params.get('u')
 const SUPABASE_KEY = params.get('k')
 
-const ui        = document.getElementById('ui')
-const spinner   = document.getElementById('spinner')
-const statusText= document.getElementById('status-text')
-const statusSub = document.getElementById('status-sub')
-const startBtn  = document.getElementById('start-btn')
-const errorMsg  = document.getElementById('error-msg')
-const controls  = document.getElementById('controls')
-const hint      = document.getElementById('hint')
-const muteBtn   = document.getElementById('mute-btn')
-const stopBtn   = document.getElementById('stop-btn')
+const ui           = document.getElementById('ui')
+const spinner      = document.getElementById('spinner')
+const statusText   = document.getElementById('status-text')
+const statusSub    = document.getElementById('status-sub')
+const startBtn     = document.getElementById('start-btn')
+const errorMsg     = document.getElementById('error-msg')
+const controls     = document.getElementById('controls')
+const hint         = document.getElementById('hint')
+const loadingBadge = document.getElementById('loading-badge')
+const muteBtn      = document.getElementById('mute-btn')
+const stopBtn      = document.getElementById('stop-btn')
 
-let scene = null
+let scene    = null
 let videoEls = []
-let muted = true
+let muted    = true
+let loadingCount = 0
+
+function setLoading(delta) {
+  loadingCount = Math.max(0, loadingCount + delta)
+  loadingBadge.classList.toggle('visible', loadingCount > 0)
+}
 
 function showError(msg) {
   spinner.style.display = 'none'
@@ -197,8 +240,9 @@ function buildScene(markers) {
   const mindUrls = markers.map(m => m.mind_url).join(',')
 
   scene = document.createElement('a-scene')
+  // Aggressive smoothing to reduce jitter; missTolerance keeps tracking stable
   scene.setAttribute('mindar-image',
-    `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.001; filterBeta: 1000; warmupTolerance: 5; missTolerance: 10`)
+    `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.0001; filterBeta: 10000; warmupTolerance: 5; missTolerance: 20`)
   scene.setAttribute('color-space', 'sRGB')
   scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true')
   scene.setAttribute('vr-mode-ui', 'enabled: false')
@@ -207,7 +251,7 @@ function buildScene(markers) {
   scene.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;z-index:10;'
 
   const assets = document.createElement('a-assets')
-  assets.setAttribute('timeout', '15000')
+  assets.setAttribute('timeout', '30000')
 
   markers.forEach((marker, index) => {
     const isGif = marker.media_type === 'gif' || (marker.video_url || '').endsWith('.gif')
@@ -229,6 +273,14 @@ function buildScene(markers) {
       plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
       plane.setAttribute('transparent', 'true')
+
+      // Correct aspect ratio once image loads
+      img.addEventListener('load', () => {
+        if (img.naturalWidth && img.naturalHeight) {
+          plane.setAttribute('height', String(img.naturalHeight / img.naturalWidth))
+        }
+      })
+
       target.appendChild(plane)
 
     } else {
@@ -244,7 +296,6 @@ function buildScene(markers) {
       video.loop = true
       video.playsInline = true
       video.preload = 'auto'
-      // Prime the video: load it now so it's ready when marker is found
       video.load()
       videoEls.push(video)
       assets.appendChild(video)
@@ -252,27 +303,50 @@ function buildScene(markers) {
       const plane = document.createElement('a-video')
       plane.setAttribute('src', `#${id}`)
       plane.setAttribute('width', '1')
-      plane.setAttribute('height', '1')
+      plane.setAttribute('height', '1')   // corrected below
       plane.setAttribute('position', '0 0 0')
       plane.setAttribute('transparent', 'true')
+
+      // Set correct aspect ratio once video metadata is known
+      const applyAspect = () => {
+        if (video.videoWidth && video.videoHeight) {
+          plane.setAttribute('height', String(video.videoHeight / video.videoWidth))
+        }
+      }
+      if (video.readyState >= 1) applyAspect()
+      else video.addEventListener('loadedmetadata', applyAspect, { once: true })
+
       target.appendChild(plane)
 
       target.addEventListener('targetFound', () => {
+        hint.style.opacity = '0'
         video.currentTime = 0
+
         const tryPlay = () => {
           const p = video.play()
-          if (p !== undefined) p.catch(() => setTimeout(tryPlay, 300))
+          if (p !== undefined) {
+            p.then(() => {
+              setLoading(-1)   // success — hide badge
+            }).catch(() => {
+              setTimeout(tryPlay, 300)
+            })
+          }
         }
-        // Wait for enough data if not ready
+
         if (video.readyState >= 2) {
           tryPlay()
         } else {
-          video.addEventListener('canplay', tryPlay, { once: true })
-          tryPlay()
+          setLoading(+1)   // show "Video wird geladen…"
+          video.addEventListener('canplay', () => {
+            tryPlay()
+          }, { once: true })
         }
       })
+
       target.addEventListener('targetLost', () => {
         video.pause()
+        setLoading(-loadingCount)   // clear any pending badge
+        hint.style.opacity = '1'
       })
     }
 
@@ -288,7 +362,6 @@ function buildScene(markers) {
 
   document.body.appendChild(scene)
 
-  // After scene is running, fix camera video size
   scene.addEventListener('arReady', () => {
     hint.style.display = 'flex'
     controls.style.display = 'flex'
@@ -307,6 +380,8 @@ function buildScene(markers) {
     if (scene) { scene.remove(); scene = null }
     videoEls.forEach(v => { v.pause(); v.currentTime = 0 })
     videoEls = []
+    loadingCount = 0
+    loadingBadge.classList.remove('visible')
     hint.style.display = 'none'
     controls.style.display = 'none'
     ui.classList.remove('hidden')
@@ -317,7 +392,6 @@ function buildScene(markers) {
 }
 
 function fixCameraSize() {
-  // Force all video/canvas elements to cover the full viewport
   setTimeout(() => {
     document.querySelectorAll('video:not([id])').forEach(v => {
       v.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;object-fit:cover!important;z-index:1!important;'
