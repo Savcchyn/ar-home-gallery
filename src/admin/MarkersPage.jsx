@@ -5,28 +5,28 @@ function MarkerCard({ marker }) {
   return (
     <div className="card flex flex-col gap-3">
       {/* Target image — full format, no crop */}
-      <div className="relative rounded-lg overflow-hidden bg-gallery-bg flex items-center justify-center" style={{ minHeight: '160px' }}>
+      <div className="rounded-lg overflow-hidden bg-gallery-bg flex items-center justify-center" style={{ minHeight: '208px' }}>
         <img
           src={marker.image_url}
           alt={marker.title}
           className="w-full h-auto object-contain"
         />
-        <div className={`absolute top-2 right-2 flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium ${
-          marker.active
-            ? 'bg-green-900/80 text-green-400'
-            : 'bg-gallery-surface/80 text-gallery-muted'
+      </div>
+
+      {/* Title + type + status */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-gallery-text truncate">{marker.title}</p>
+          <p className="text-xs text-gallery-muted mt-0.5 uppercase tracking-wide">
+            {marker.media_type === 'gif' ? 'GIF' : 'Video (MP4)'}
+          </p>
+        </div>
+        <div className={`flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium flex-shrink-0 ${
+          marker.active ? 'bg-green-900/40 text-green-400' : 'bg-gallery-surface text-gallery-muted'
         }`}>
           <span className={`w-1.5 h-1.5 rounded-full ${marker.active ? 'bg-green-400' : 'bg-gallery-muted'}`} />
           {marker.active ? 'Aktiv' : 'Inaktiv'}
         </div>
-      </div>
-
-      {/* Title + type */}
-      <div>
-        <p className="text-sm font-medium text-gallery-text truncate">{marker.title}</p>
-        <p className="text-xs text-gallery-muted mt-0.5 uppercase tracking-wide">
-          {marker.media_type === 'gif' ? 'GIF' : 'Video (MP4)'}
-        </p>
       </div>
     </div>
   )
@@ -71,7 +71,7 @@ export default function MarkersPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         {!loading && markers.map(marker => (
           <MarkerCard key={marker.id} marker={marker} />
         ))}
