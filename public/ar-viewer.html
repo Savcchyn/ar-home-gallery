@@ -226,44 +226,48 @@ function buildScene(markers) {
     target.setAttribute('mindar-image-target', `targetIndex: ${index}`)
 
     if (isGif) {
+      // Add img directly to body so the browser actually animates the GIF frames
       const img = document.createElement('img')
-      img.id = id; img.src = marker.video_url; img.crossOrigin = 'anonymous'
-      assets.appendChild(img)
+      img.crossOrigin = 'anonymous'
+      img.src = marker.video_url
+      img.style.cssText = 'position:fixed;top:-2px;left:-2px;width:1px;height:1px;opacity:0;pointer-events:none;'
+      document.body.appendChild(img)
 
-      // Start with opacity 0 — reveal once we have a texture
-      const plane = document.createElement('a-image')
-      plane.setAttribute('src', `#${id}`)
+      // a-plane with NO src — we manage the texture entirely ourselves
+      const plane = document.createElement('a-plane')
       plane.setAttribute('width', '1')
       plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
-      plane.setAttribute('transparent', 'true')
-      plane.setAttribute('opacity', '0')
+      plane.setAttribute('material', 'shader: flat; transparent: true; opacity: 0; color: #000000; side: double')
 
-      img.addEventListener('load', () => {
-        if (img.naturalWidth && img.naturalHeight)
-          plane.setAttribute('height', String(img.naturalHeight / img.naturalWidth))
-      })
+      let animStarted = false
 
-      // Animate GIF: draw img → canvas → CanvasTexture each frame
-      // img must be in the DOM (even hidden) for the browser to animate it
       const startAnimation = () => {
+        if (animStarted) return
         const mesh = plane.getObject3D('mesh')
-        if (!mesh) { setTimeout(startAnimation, 100); return }
+        if (!mesh) { setTimeout(startAnimation, 80); return }
+        animStarted = true
+
+        const w = img.naturalWidth  || 512
+        const h = img.naturalHeight || 512
+        plane.setAttribute('width',  '1')
+        plane.setAttribute('height', String(h / w))
 
         const canvas = document.createElement('canvas')
-        canvas.width  = img.naturalWidth  || 512
-        canvas.height = img.naturalHeight || 512
+        canvas.width = w; canvas.height = h
         const ctx = canvas.getContext('2d')
-        const tex = new THREE.CanvasTexture(canvas)
 
-        mesh.material.map         = tex
-        mesh.material.transparent = true
-        mesh.material.needsUpdate = true
-        plane.setAttribute('opacity', '1')
+        const tex = new THREE.CanvasTexture(canvas)
+        // Replace A-Frame's material completely
+        mesh.material = new THREE.MeshBasicMaterial({
+          map: tex, transparent: true, alphaTest: 0.01, side: THREE.DoubleSide
+        })
+
+        log(`GIF anim start ${w}x${h}`)
 
         const tick = () => {
-          ctx.clearRect(0, 0, canvas.width, canvas.height)
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+          ctx.clearRect(0, 0, w, h)
+          ctx.drawImage(img, 0, 0, w, h)
           tex.needsUpdate = true
           requestAnimationFrame(tick)
         }
@@ -273,12 +277,14 @@ function buildScene(markers) {
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
         setStatus(marker, 'playing')
+        log(`GIF found complete=${img.complete} w=${img.naturalWidth}`)
         if (img.complete && img.naturalWidth) startAnimation()
         else img.addEventListener('load', startAnimation, { once: true })
-      }, { once: true })
-
-      target.addEventListener('targetFound', () => { hint.style.opacity = '0'; setStatus(marker, 'playing') })
-      target.addEventListener('targetLost',  () => { hint.style.opacity = '1'; setStatus(marker, 'hidden') })
+      })
+      target.addEventListener('targetLost', () => {
+        hint.style.opacity = '1'
+        setStatus(marker, 'hidden')
+      })
       target.appendChild(plane)
 
     } else {
