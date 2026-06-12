@@ -401,33 +401,44 @@ function buildScene(markers) {
   }
 }
 
+const SKIP_IDS = new Set(['ui','hint','controls','media-status','debug'])
+const SKIP_TAGS = new Set(['A-ENTITY','A-CAMERA','A-ASSETS','A-SCENE','SCRIPT','STYLE'])
+
 function forceFullscreen() {
   const W = window.innerWidth, H = window.innerHeight
-  // Force every video that is the camera feed
-  document.querySelectorAll('video:not([id])').forEach(v => {
-    v.style.cssText = `position:fixed!important;top:0!important;left:0!important;width:${W}px!important;height:${H}px!important;object-fit:cover!important;z-index:1!important;`
-  })
-  // Force every canvas (WebGL renderer)
-  document.querySelectorAll('canvas').forEach(c => {
-    c.style.cssText = `position:fixed!important;top:0!important;left:0!important;width:${W}px!important;height:${H}px!important;`
-  })
-  // Force every div MindAR creates inside the scene or directly in body
-  document.querySelectorAll('a-scene, a-scene > *, body > div:not(#ui):not(#hint):not(#controls):not(#media-status):not(#debug)').forEach(el => {
-    if (el.tagName !== 'A-ENTITY' && el.tagName !== 'A-CAMERA' && el.tagName !== 'A-ASSETS') {
-      el.style.setProperty('width',  W + 'px', 'important')
-      el.style.setProperty('height', H + 'px', 'important')
-      el.style.setProperty('position', 'fixed', 'important')
-      el.style.setProperty('top', '0', 'important')
-      el.style.setProperty('left', '0', 'important')
+  const fs = `position:fixed!important;top:0!important;left:0!important;width:${W}px!important;height:${H}px!important;overflow:hidden!important;display:block!important;`
+
+  // Walk every element in document
+  document.querySelectorAll('*').forEach(el => {
+    if (SKIP_IDS.has(el.id)) return
+    if (SKIP_TAGS.has(el.tagName)) return
+    if (el.closest('#ui,#hint,#controls,#media-status,#debug')) return
+
+    if (el.tagName === 'VIDEO' && !el.id) {
+      el.style.cssText = fs + `object-fit:cover!important;z-index:1!important;`
+    } else if (el.tagName === 'CANVAS') {
+      el.style.cssText = fs + `z-index:2!important;`
+    } else if (el.tagName === 'DIV') {
+      el.style.setProperty('position','fixed','important')
+      el.style.setProperty('top','0','important')
+      el.style.setProperty('left','0','important')
+      el.style.setProperty('width', W+'px','important')
+      el.style.setProperty('height', H+'px','important')
+      el.style.setProperty('display','block','important')
     }
   })
+
+  // Force A-Frame renderer to resize
+  if (scene && scene.renderer) {
+    scene.renderer.setSize(W, H)
+    scene.renderer.setPixelRatio(window.devicePixelRatio)
+  }
 }
 
 function fixCameraSize() {
-  // Run immediately and a few more times as MindAR may add elements late
-  [100, 500, 1000, 2000].forEach(t => setTimeout(forceFullscreen, t))
-  // Also watch for new elements MindAR injects dynamically
-  new MutationObserver(forceFullscreen).observe(document.body, { childList: true, subtree: true })
+  [0, 200, 600, 1200, 2500].forEach(t => setTimeout(forceFullscreen, t))
+  new MutationObserver(() => setTimeout(forceFullscreen, 50))
+    .observe(document.body, { childList: true, subtree: false })
   window.addEventListener('resize', forceFullscreen)
 }
 
