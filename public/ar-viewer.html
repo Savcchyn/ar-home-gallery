@@ -10,138 +10,100 @@
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
 
-    html, body {
-      width: 100%; height: 100%;
-      background: #000;
-      overflow: hidden;
-      font-family: system-ui, sans-serif;
+    a-scene, a-scene canvas, a-scene video, .a-canvas,
+    .mindar-ui-overlay, .mindar-ui-overlay > video {
+      position: fixed !important; top: 0 !important; left: 0 !important;
+      width: 100% !important; height: 100% !important; object-fit: cover !important;
+    }
+    body > div:not(#ui):not(#hint):not(#controls):not(#media-status) {
+      position: fixed !important; top: 0 !important; left: 0 !important;
+      width: 100% !important; height: 100% !important;
     }
 
-    /* Force MindAR camera video + canvas to fill screen */
-    a-scene,
-    a-scene canvas,
-    a-scene video,
-    .a-canvas,
-    .mindar-ui-overlay,
-    .mindar-ui-overlay > video {
-      position: fixed !important;
-      top: 0 !important; left: 0 !important;
-      width: 100% !important;
-      height: 100% !important;
-      object-fit: cover !important;
-    }
-
-    body > div:not(#ui):not(#hint):not(#controls):not(#loading-badge) {
-      position: fixed !important;
-      top: 0 !important; left: 0 !important;
-      width: 100% !important;
-      height: 100% !important;
-    }
-
-    /* ── Splash screen ── */
+    /* ── Splash ── */
     #ui {
       position: fixed; inset: 0; z-index: 100;
-      display: flex; flex-direction: column;
-      align-items: center; justify-content: center;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
       background: #000; color: #fff;
     }
     #ui.hidden { display: none; }
-
     .spinner {
       width: 48px; height: 48px;
-      border: 3px solid rgba(200,169,126,0.3);
-      border-top-color: #c8a97e;
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
-      margin-bottom: 16px;
+      border: 3px solid rgba(200,169,126,0.3); border-top-color: #c8a97e;
+      border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 16px;
     }
     @keyframes spin { to { transform: rotate(360deg) } }
-
     #ui p { color: #c8a97e; font-size: 15px; }
     #ui small { color: #666; font-size: 12px; margin-top: 8px; text-align: center; max-width: 260px; }
-
     #start-btn {
-      background: #c8a97e; color: #0a0a0a;
-      border: none; border-radius: 12px;
-      padding: 16px 40px; font-size: 16px; font-weight: 600;
-      cursor: pointer; margin-top: 24px;
-      display: none;
+      background: #c8a97e; color: #0a0a0a; border: none; border-radius: 12px;
+      padding: 16px 40px; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 24px; display: none;
     }
-
-    #error-msg {
-      color: #f87171; font-size: 13px; text-align: center;
-      max-width: 280px; margin-top: 12px;
-      display: none;
-    }
+    #error-msg { color: #f87171; font-size: 13px; text-align: center; max-width: 280px; margin-top: 12px; display: none; }
 
     /* ── Scan hint ── */
     #hint {
       position: fixed; top: env(safe-area-inset-top, 40px); left: 0; right: 0;
-      display: none; justify-content: center;
-      z-index: 200; padding-top: 12px;
-      transition: opacity 0.3s;
+      display: none; justify-content: center; z-index: 200; padding-top: 12px; transition: opacity 0.4s;
     }
     #hint span {
-      background: rgba(0,0,0,0.55);
-      backdrop-filter: blur(10px);
-      color: #fff; font-size: 14px;
-      padding: 10px 20px; border-radius: 20px;
+      background: rgba(0,0,0,0.55); backdrop-filter: blur(10px);
+      color: #fff; font-size: 14px; padding: 10px 20px; border-radius: 20px;
     }
 
-    /* ── Loading badge (video buffering) ── */
-    #loading-badge {
+    /* ── Media status card ── */
+    #media-status {
       position: fixed;
       bottom: calc(env(safe-area-inset-bottom, 0px) + 100px);
-      left: 50%; transform: translateX(-50%);
+      left: 20px;
       z-index: 300;
-      background: rgba(0,0,0,0.6);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(200,169,126,0.3);
-      border-radius: 20px;
-      padding: 10px 20px;
-      display: flex; align-items: center; gap: 10px;
+      background: rgba(10,10,10,0.75);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 16px;
+      padding: 10px 14px 10px 10px;
+      display: flex; align-items: center; gap: 12px;
       opacity: 0; pointer-events: none;
-      transition: opacity 0.3s ease;
+      transform: translateY(8px);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      max-width: 220px;
     }
-    #loading-badge.visible { opacity: 1; }
-    #loading-badge .mini-spinner {
-      width: 16px; height: 16px;
-      border: 2px solid rgba(200,169,126,0.3);
-      border-top-color: #c8a97e;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-      flex-shrink: 0;
+    #media-status.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+
+    #ms-thumb {
+      width: 48px; height: 48px; border-radius: 8px;
+      object-fit: cover; flex-shrink: 0;
+      background: #1a1a1a;
     }
-    #loading-badge span {
-      color: #c8a97e; font-size: 13px; white-space: nowrap;
+
+    #ms-info { display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+    #ms-title { color: #fff; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #ms-state { display: flex; align-items: center; gap: 6px; }
+    #ms-dot {
+      width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+      background: #666; transition: background 0.3s;
     }
+    #ms-dot.loading { background: #c8a97e; animation: pulse 1s ease-in-out infinite; }
+    #ms-dot.playing { background: #4ade80; animation: none; }
+    #ms-dot.found  { background: #c8a97e; animation: none; }
+    @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: 0.3 } }
+    #ms-label { color: rgba(255,255,255,0.55); font-size: 11px; }
 
     /* ── Controls ── */
     #controls {
-      position: fixed;
-      bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
-      left: 0; right: 0;
-      display: none;
-      justify-content: center; align-items: center;
-      gap: 16px; z-index: 200;
+      position: fixed; bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
+      left: 0; right: 0; display: none;
+      justify-content: center; align-items: center; gap: 16px; z-index: 200;
     }
     #controls button {
-      background: rgba(0,0,0,0.6);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255,255,255,0.25);
-      color: #fff; border-radius: 50%;
-      width: 50px; height: 50px;
-      font-size: 20px; cursor: pointer;
+      background: rgba(0,0,0,0.6); backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.25); color: #fff; border-radius: 50%;
+      width: 50px; height: 50px; font-size: 20px; cursor: pointer;
       display: flex; align-items: center; justify-content: center;
     }
-    #stop-btn {
-      border-radius: 25px !important;
-      width: auto !important;
-      padding: 0 28px;
-      font-size: 14px !important;
-      font-weight: 600;
-    }
+    #stop-btn { border-radius: 25px !important; width: auto !important; padding: 0 28px; font-size: 14px !important; font-weight: 600; }
   </style>
 </head>
 <body>
@@ -156,9 +118,16 @@
 
 <div id="hint"><span>📷 Kamera auf ein Bild richten</span></div>
 
-<div id="loading-badge">
-  <div class="mini-spinner"></div>
-  <span>Video wird geladen…</span>
+<!-- Media status panel -->
+<div id="media-status">
+  <img id="ms-thumb" src="" alt="" />
+  <div id="ms-info">
+    <div id="ms-title"></div>
+    <div id="ms-state">
+      <div id="ms-dot"></div>
+      <div id="ms-label">Erkannt</div>
+    </div>
+  </div>
 </div>
 
 <div id="controls">
@@ -171,26 +140,41 @@ const params = new URLSearchParams(location.search)
 const SUPABASE_URL = params.get('u')
 const SUPABASE_KEY = params.get('k')
 
-const ui           = document.getElementById('ui')
-const spinner      = document.getElementById('spinner')
-const statusText   = document.getElementById('status-text')
-const statusSub    = document.getElementById('status-sub')
-const startBtn     = document.getElementById('start-btn')
-const errorMsg     = document.getElementById('error-msg')
-const controls     = document.getElementById('controls')
-const hint         = document.getElementById('hint')
-const loadingBadge = document.getElementById('loading-badge')
-const muteBtn      = document.getElementById('mute-btn')
-const stopBtn      = document.getElementById('stop-btn')
+const ui        = document.getElementById('ui')
+const spinner   = document.getElementById('spinner')
+const statusText= document.getElementById('status-text')
+const statusSub = document.getElementById('status-sub')
+const startBtn  = document.getElementById('start-btn')
+const errorMsg  = document.getElementById('error-msg')
+const controls  = document.getElementById('controls')
+const hint      = document.getElementById('hint')
+const muteBtn   = document.getElementById('mute-btn')
+const stopBtn   = document.getElementById('stop-btn')
+
+const mediaStatus = document.getElementById('media-status')
+const msThumb     = document.getElementById('ms-thumb')
+const msTitle     = document.getElementById('ms-title')
+const msDot       = document.getElementById('ms-dot')
+const msLabel     = document.getElementById('ms-label')
 
 let scene    = null
 let videoEls = []
 let muted    = true
-let loadingCount = 0
 
-function setLoading(delta) {
-  loadingCount = Math.max(0, loadingCount + delta)
-  loadingBadge.classList.toggle('visible', loadingCount > 0)
+function setStatus(marker, state) {
+  // state: 'found' | 'loading' | 'playing' | 'hidden'
+  if (state === 'hidden') {
+    mediaStatus.classList.remove('visible')
+    return
+  }
+  msThumb.src  = marker.image_url || ''
+  msTitle.textContent = marker.title || 'Bild erkannt'
+  msDot.className  = 'dot ' + state
+  msDot.id         = 'ms-dot'
+  msLabel.textContent = state === 'loading' ? 'Lädt…'
+                      : state === 'playing'  ? 'Wird abgespielt'
+                      : 'Erkannt'
+  mediaStatus.classList.add('visible')
 }
 
 function showError(msg) {
@@ -210,37 +194,23 @@ async function fetchMarkers() {
 }
 
 async function init() {
-  if (!SUPABASE_URL || !SUPABASE_KEY) {
-    showError('Konfiguration fehlt — bitte QR Code neu scannen.')
-    return
-  }
+  if (!SUPABASE_URL || !SUPABASE_KEY) { showError('Konfiguration fehlt — bitte QR Code neu scannen.'); return }
   statusText.textContent = 'Marker werden geladen...'
   let markers
-  try {
-    markers = await fetchMarkers()
-  } catch(e) {
-    showError('Verbindung fehlgeschlagen: ' + e.message)
-    return
-  }
-  if (!markers.length) {
-    showError('Keine aktiven Marker gefunden.')
-    return
-  }
+  try { markers = await fetchMarkers() }
+  catch(e) { showError('Verbindung fehlgeschlagen: ' + e.message); return }
+  if (!markers.length) { showError('Keine aktiven Marker gefunden.'); return }
   spinner.style.display = 'none'
   statusText.textContent = 'AR Home Gallery'
   statusSub.textContent = `${markers.length} Bild${markers.length !== 1 ? 'er' : ''} verfügbar · Halte die Kamera auf ein Bild an der Wand`
   startBtn.style.display = 'block'
-  startBtn.onclick = () => {
-    ui.classList.add('hidden')
-    buildScene(markers)
-  }
+  startBtn.onclick = () => { ui.classList.add('hidden'); buildScene(markers) }
 }
 
 function buildScene(markers) {
   const mindUrls = markers.map(m => m.mind_url).join(',')
 
   scene = document.createElement('a-scene')
-  // Aggressive smoothing to reduce jitter; missTolerance keeps tracking stable
   scene.setAttribute('mindar-image',
     `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.0001; filterBeta: 10000; warmupTolerance: 5; missTolerance: 20`)
   scene.setAttribute('color-space', 'sRGB')
@@ -253,40 +223,50 @@ function buildScene(markers) {
   const assets = document.createElement('a-assets')
   assets.setAttribute('timeout', '30000')
 
+  // Store canvas references so fixCameraSize can skip them
+  const gifCanvases = []
+
   markers.forEach((marker, index) => {
     const isGif = marker.media_type === 'gif' || (marker.video_url || '').endsWith('.gif')
     const id = `ar-media-${index}`
 
     const target = document.createElement('a-entity')
     target.setAttribute('mindar-image-target', `targetIndex: ${index}`)
-    // Hide by default — only show when target is actually found
     target.setAttribute('visible', 'false')
 
     if (isGif) {
-      // GIFs don't animate via <a-image>. Use a canvas updated each frame instead.
+      // Animated GIF: draw into an offscreen canvas each rAF tick,
+      // then use it as a Three.js CanvasTexture on an a-plane.
       const canvas = document.createElement('canvas')
-      canvas.width = 512; canvas.height = 512
+      canvas.width  = 512
+      canvas.height = 512
+      canvas.classList.add('gif-canvas')  // excluded from fixCameraSize
+      gifCanvases.push(canvas)
       const ctx = canvas.getContext('2d')
 
       const img = new Image()
       img.crossOrigin = 'anonymous'
       img.src = marker.video_url
 
-      let rafId = null
+      let rafId  = null
+      let tex    = null
+
       const drawFrame = () => {
         if (img.complete && img.naturalWidth) {
           ctx.clearRect(0, 0, canvas.width, canvas.height)
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+          if (tex) tex.needsUpdate = true
         }
         rafId = requestAnimationFrame(drawFrame)
       }
 
+      // a-plane with flat shader + transparent material
       const plane = document.createElement('a-plane')
-      plane.setAttribute('width', '1')
+      plane.setAttribute('width',  '1')
       plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
-      plane.setAttribute('transparent', 'true')
-      plane.setAttribute('side', 'double')
+      plane.setAttribute('rotation', '0 0 0')
+      plane.setAttribute('material', 'shader: flat; transparent: true; opacity: 1; side: double')
 
       img.addEventListener('load', () => {
         if (img.naturalWidth && img.naturalHeight) {
@@ -294,33 +274,40 @@ function buildScene(markers) {
           plane.setAttribute('height', String(ar))
           canvas.height = Math.round(512 * ar)
         }
-        // Apply canvas as texture
-        plane.addEventListener('loaded', () => {
-          const mesh = plane.getObject3D('mesh')
-          if (mesh) {
-            const tex = new THREE.CanvasTexture(canvas)
-            tex.colorSpace = THREE.SRGBColorSpace
-            mesh.material.map = tex
-            mesh.material.transparent = true
-            mesh.material.needsUpdate = true
-          }
-        })
       })
+
+      // Apply canvas texture once the plane's mesh exists
+      const applyTex = () => {
+        const mesh = plane.getObject3D('mesh')
+        if (!mesh) { setTimeout(applyTex, 100); return }
+        tex = new THREE.CanvasTexture(canvas)
+        mesh.material.map = tex
+        mesh.material.transparent = true
+        mesh.material.alphaTest = 0.01
+        mesh.material.needsUpdate = true
+      }
+      plane.addEventListener('materialtextureloaded', applyTex)
+      plane.addEventListener('loaded', applyTex)
+      // Fallback: try after scene loads
+      scene.addEventListener('loaded', applyTex)
 
       target.appendChild(plane)
 
       target.addEventListener('targetFound', () => {
         hint.style.opacity = '0'
         target.setAttribute('visible', 'true')
+        setStatus(marker, 'playing')
         if (!rafId) drawFrame()
       })
       target.addEventListener('targetLost', () => {
         target.setAttribute('visible', 'false')
         if (rafId) { cancelAnimationFrame(rafId); rafId = null }
         hint.style.opacity = '1'
+        setStatus(marker, 'hidden')
       })
 
     } else {
+      // Video
       const video = document.createElement('video')
       video.id = id
       video.src = marker.video_url
@@ -329,25 +316,24 @@ function buildScene(markers) {
       video.setAttribute('playsinline', '')
       video.setAttribute('webkit-playsinline', '')
       video.setAttribute('crossorigin', 'anonymous')
-      video.muted = true
-      video.loop = true
+      video.muted    = true
+      video.loop     = true
       video.playsInline = true
-      video.preload = 'auto'
+      video.preload  = 'auto'
       video.load()
       videoEls.push(video)
       assets.appendChild(video)
 
       const plane = document.createElement('a-video')
       plane.setAttribute('src', `#${id}`)
-      plane.setAttribute('width', '1')
+      plane.setAttribute('width',  '1')
       plane.setAttribute('height', '1')
       plane.setAttribute('position', '0 0 0')
       plane.setAttribute('transparent', 'true')
 
       const applyAspect = () => {
-        if (video.videoWidth && video.videoHeight) {
+        if (video.videoWidth && video.videoHeight)
           plane.setAttribute('height', String(video.videoHeight / video.videoWidth))
-        }
       }
       if (video.readyState >= 1) applyAspect()
       else video.addEventListener('loadedmetadata', applyAspect, { once: true })
@@ -358,18 +344,20 @@ function buildScene(markers) {
         hint.style.opacity = '0'
         target.setAttribute('visible', 'true')
         video.currentTime = 0
+        setStatus(marker, 'found')
 
         const tryPlay = () => {
           const p = video.play()
           if (p !== undefined) {
-            p.then(() => setLoading(-1)).catch(() => setTimeout(tryPlay, 300))
+            p.then(() => setStatus(marker, 'playing'))
+             .catch(() => setTimeout(tryPlay, 300))
           }
         }
 
         if (video.readyState >= 2) {
           tryPlay()
         } else {
-          setLoading(+1)
+          setStatus(marker, 'loading')
           video.addEventListener('canplay', tryPlay, { once: true })
         }
       })
@@ -377,8 +365,8 @@ function buildScene(markers) {
       target.addEventListener('targetLost', () => {
         target.setAttribute('visible', 'false')
         video.pause()
-        setLoading(-loadingCount)
         hint.style.opacity = '1'
+        setStatus(marker, 'hidden')
       })
     }
 
@@ -397,10 +385,9 @@ function buildScene(markers) {
   scene.addEventListener('arReady', () => {
     hint.style.display = 'flex'
     controls.style.display = 'flex'
-    fixCameraSize()
+    fixCameraSize(gifCanvases)
   })
-
-  scene.addEventListener('loaded', fixCameraSize)
+  scene.addEventListener('loaded', () => fixCameraSize(gifCanvases))
 
   muteBtn.onclick = () => {
     muted = !muted
@@ -412,10 +399,9 @@ function buildScene(markers) {
     if (scene) { scene.remove(); scene = null }
     videoEls.forEach(v => { v.pause(); v.currentTime = 0 })
     videoEls = []
-    loadingCount = 0
-    loadingBadge.classList.remove('visible')
     hint.style.display = 'none'
     controls.style.display = 'none'
+    setStatus(null, 'hidden')
     ui.classList.remove('hidden')
     spinner.style.display = 'none'
     startBtn.style.display = 'block'
@@ -423,12 +409,14 @@ function buildScene(markers) {
   }
 }
 
-function fixCameraSize() {
+function fixCameraSize(gifCanvases) {
   setTimeout(() => {
+    // Camera feed video (no id attribute)
     document.querySelectorAll('video:not([id])').forEach(v => {
       v.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;object-fit:cover!important;z-index:1!important;'
     })
-    document.querySelectorAll('canvas').forEach(c => {
+    // All canvases EXCEPT gif-canvas elements
+    document.querySelectorAll('canvas:not(.gif-canvas)').forEach(c => {
       c.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;'
     })
     document.querySelectorAll('a-scene > div, a-scene').forEach(el => {
