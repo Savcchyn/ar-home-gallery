@@ -8,6 +8,7 @@ export default function ARViewer() {
   const [state, setState] = useState('loading') // loading | ready | running | error
   const [markers, setMarkers] = useState([])
   const [loadError, setLoadError] = useState(null)
+  const [muted, setMuted] = useState(true)
   const sceneRef = useRef(null)
   const mindarRef = useRef(null)
   const videoEls = useRef([])
@@ -62,6 +63,12 @@ export default function ARViewer() {
     }
   }
 
+  function toggleMute() {
+    const next = !muted
+    setMuted(next)
+    videoEls.current.forEach(v => { if (v) v.muted = next })
+  }
+
   async function buildScene(activeMarkers) {
     // Remove any existing a-scene
     const existing = document.getElementById('ar-scene')
@@ -75,10 +82,11 @@ export default function ARViewer() {
     scene.id = 'ar-scene'
     scene.setAttribute('mindar-image', `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no`)
     scene.setAttribute('color-space', 'sRGB')
-    scene.setAttribute('renderer', 'colorManagement: true, physicallyCorrectLights')
+    scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true; alpha: true')
     scene.setAttribute('vr-mode-ui', 'enabled: false')
     scene.setAttribute('device-orientation-permission-ui', 'enabled: false')
-    scene.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;z-index:10;'
+    scene.setAttribute('background', 'color: transparent; transparent: true')
+    scene.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;z-index:10;background:transparent;'
 
     // Camera
     const assets = document.createElement('a-assets')
@@ -115,8 +123,10 @@ export default function ARViewer() {
         video.id = mediaId
         video.src = marker.video_url
         video.loop = true
-        video.muted = false
+        video.muted = true
         video.playsInline = true
+        video.setAttribute('playsinline', '')
+        video.setAttribute('webkit-playsinline', '')
         video.crossOrigin = 'anonymous'
         video.preload = 'auto'
         video.style.display = 'none'
@@ -238,8 +248,25 @@ export default function ARViewer() {
             </div>
           </div>
 
-          {/* Stop button */}
-          <div className="absolute bottom-0 left-0 right-0 flex justify-center pb-10 pointer-events-auto">
+          {/* Bottom controls */}
+          <div className="absolute bottom-0 left-0 right-0 flex justify-center items-center gap-4 pb-10 pointer-events-auto">
+            <button
+              onClick={toggleMute}
+              className="bg-black/60 backdrop-blur-sm border border-white/20 text-white w-12 h-12 rounded-full flex items-center justify-center hover:bg-black/80 transition-colors"
+            >
+              {muted ? (
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                    d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                </svg>
+              ) : (
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+                    d="M15.536 8.464a5 5 0 010 7.072M12 6v12m-3.536-9.536a5 5 0 000 7.072M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                </svg>
+              )}
+            </button>
             <button
               onClick={handleStop}
               className="bg-black/60 backdrop-blur-sm border border-white/20 text-white px-6 py-3 rounded-full text-sm font-medium hover:bg-black/80 transition-colors"
