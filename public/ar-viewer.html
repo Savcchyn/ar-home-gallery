@@ -191,8 +191,12 @@ function buildScene(markers) {
   const mindUrls = markers.map(m => m.mind_url).join(',')
 
   scene = document.createElement('a-scene')
+  log(`mindUrls: ${mindUrls}`)
+  log(`markers count: ${markers.length}`)
+  markers.forEach((m,i) => log(`marker[${i}]: type=${m.media_type} mind=${m.mind_url} video=${m.video_url}`))
+
   scene.setAttribute('mindar-image',
-    `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.001; filterBeta: 0.01; warmupTolerance: 5; missTolerance: 50`)
+    `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.001; filterBeta: 1000; warmupTolerance: 5; missTolerance: 50`)
   scene.setAttribute('color-space', 'sRGB')
   scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true; alpha: true')
   scene.setAttribute('background', 'transparent: true')
