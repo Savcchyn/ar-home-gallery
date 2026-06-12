@@ -189,6 +189,42 @@ async function fetchMarkers() {
   return res.json()
 }
 
+async function compileMindFile(markers) {
+  log('Lade MindAR Compiler...')
+  statusText.textContent = 'AR wird vorbereitet...'
+
+  // Dynamically import MindAR compiler
+  const mod = await import('https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js')
+  const Compiler = mod.Compiler || mod.default?.Compiler
+  if (!Compiler) throw new Error('Compiler nicht gefunden')
+  log('Compiler geladen')
+
+  // Load all target images
+  statusText.textContent = 'Bilder werden geladen...'
+  const images = await Promise.all(markers.map((m, i) => new Promise((resolve, reject) => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => { log(`Bild ${i} geladen`); resolve(img) }
+    img.onerror = (e) => reject(new Error(`Bild ${i} Fehler: ${m.image_url}`))
+    img.src = m.image_url
+  })))
+  log(`${images.length} Bilder geladen`)
+
+  // Compile all into one .mind file
+  const compiler = new Compiler()
+  statusText.textContent = 'AR-Targets werden kompiliert...'
+  await compiler.compileImageTargets(images, (progress) => {
+    const pct = Math.round(progress * 100)
+    statusText.textContent = `Kompiliere: ${pct}%`
+    log(`Kompiliere: ${pct}%`)
+  })
+  const buffer = await compiler.exportData()
+  const blob = new Blob([buffer])
+  const url = URL.createObjectURL(blob)
+  log('Kompilierung fertig')
+  return url
+}
+
 async function init() {
   if (!SUPABASE_URL || !SUPABASE_KEY) { showError('Konfiguration fehlt.'); return }
   statusText.textContent = 'Marker werden geladen...'
@@ -196,23 +232,35 @@ async function init() {
   try { markers = await fetchMarkers() }
   catch(e) { showError('Verbindung fehlgeschlagen: ' + e.message); return }
   if (!markers.length) { showError('Keine aktiven Marker gefunden.'); return }
+  log(`${markers.length} Marker geladen`)
+  markers.forEach((m,i) => log(`[${i}] ${m.media_type} ${m.title}`))
+
   spinner.style.display = 'none'
   statusText.textContent = 'AR Home Gallery'
   statusSub.textContent = `${markers.length} Bild${markers.length !== 1 ? 'er' : ''} verfügbar · Halte die Kamera auf ein Bild an der Wand`
   startBtn.style.display = 'block'
-  startBtn.onclick = () => { ui.classList.add('hidden'); buildScene(markers) }
+  startBtn.onclick = async () => {
+    startBtn.style.display = 'none'
+    spinner.style.display = 'block'
+    try {
+      const mindUrl = await compileMindFile(markers)
+      ui.classList.add('hidden')
+      buildScene(markers, mindUrl)
+    } catch(e) {
+      showError('Kompilierung fehlgeschlagen: ' + e.message)
+      log('compile error: ' + e.message)
+    }
+  }
 }
 
-function buildScene(markers) {
-  const mindUrls = markers.map(m => m.mind_url).join(',')
+function buildScene(markers, mindUrl) {
+  log(`mindUrl: ${mindUrl}`)
+  log(`markers count: ${markers.length}`)
+  markers.forEach((m,i) => log(`marker[${i}]: type=${m.media_type}`))
 
   scene = document.createElement('a-scene')
-  log(`mindUrls: ${mindUrls}`)
-  log(`markers count: ${markers.length}`)
-  markers.forEach((m,i) => log(`marker[${i}]: type=${m.media_type} mind=${m.mind_url} video=${m.video_url}`))
-
   scene.setAttribute('mindar-image',
-    `imageTargetSrc: ${mindUrls}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.001; filterBeta: 1000; warmupTolerance: 5; missTolerance: 50`)
+    `imageTargetSrc: ${mindUrl}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.001; filterBeta: 1000; warmupTolerance: 5; missTolerance: 50`)
   scene.setAttribute('color-space', 'sRGB')
   scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true; alpha: true')
   scene.setAttribute('background', 'transparent: true')
