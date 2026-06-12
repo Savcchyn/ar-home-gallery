@@ -301,11 +301,13 @@ function buildScene(markers) {
       }
 
       target.addEventListener('targetFound', () => {
+        log(`🎯 targetFound[${index}] gif`)
         hint.style.opacity = '0'
         setStatus(marker, 'playing')
         startAnim()
       })
       target.addEventListener('targetLost', () => {
+        log(`targetLost[${index}]`)
         hint.style.opacity = '1'; setStatus(marker, 'hidden')
       })
 
@@ -335,6 +337,7 @@ function buildScene(markers) {
       target.appendChild(plane)
 
       target.addEventListener('targetFound', () => {
+        log(`🎯 targetFound[${index}] video`)
         hint.style.opacity = '0'
         log(`found vid paused=${video.paused}`)
         if (!video.paused) { plane.setAttribute('opacity','1'); setStatus(marker,'playing') }
@@ -360,11 +363,17 @@ function buildScene(markers) {
 
   scene.addEventListener('arReady', () => {
     hint.style.display = 'flex'; controls.style.display = 'flex'
-    log(`arReady videos=${videoEls.length}`)
+    log(`✅ arReady videos=${videoEls.length}`)
     fixCameraSize()
     videoEls.forEach((v,i) => v.play().then(()=>log(`v${i} ok`)).catch(e=>log(`v${i} fail:${e.message}`)))
   })
-  scene.addEventListener('loaded', fixCameraSize)
+  scene.addEventListener('arError', (e) => {
+    log(`❌ arError: ${JSON.stringify(e.detail)}`)
+  })
+  scene.addEventListener('loaded', () => {
+    log('scene loaded')
+    fixCameraSize()
+  })
 
   muteBtn.onclick = () => {
     muted = !muted; videoEls.forEach(v => v.muted = muted)
