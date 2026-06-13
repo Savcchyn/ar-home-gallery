@@ -5,8 +5,6 @@ export default function QRPage() {
   const [copied, setCopied] = useState(false)
   const [customUrl, setCustomUrl] = useState('')
 
-  // VITE_APP_URL has priority (set in .env.local or Netlify env vars)
-  // Falls back to window.location.origin (works correctly on Netlify)
   const configuredUrl = import.meta.env.VITE_APP_URL || window.location.origin
   const arUrl = (customUrl.trim() || configuredUrl).replace(/\/$/, '')
 
@@ -21,8 +19,7 @@ export default function QRPage() {
     const svgData = new XMLSerializer().serializeToString(svg)
     const canvas = document.createElement('canvas')
     const size = 512
-    canvas.width = size
-    canvas.height = size
+    canvas.width = size; canvas.height = size
     const ctx = canvas.getContext('2d')
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, size, size)
@@ -43,46 +40,45 @@ export default function QRPage() {
   const isLocalhost = arUrl.includes('localhost') || arUrl.includes('127.0.0.1')
 
   return (
-    <div className="p-8 max-w-2xl mx-auto">
-      <div className="mb-8">
-        <h1 className="text-2xl font-semibold text-gallery-text">QR Code & Link</h1>
-        <p className="text-gallery-muted text-sm mt-1">Teile den AR-Viewer mit deinen Besuchern</p>
+    <div className="p-8 max-w-3xl mx-auto">
+      <div className="mb-10">
+        <h1 style={{ fontSize: 26, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase' }}>QR & Link</h1>
+        <p style={{ fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)', marginTop: 6 }}>
+          AR-Viewer teilen
+        </p>
       </div>
 
-      {/* URL Override — shown when localhost detected */}
+      {/* Localhost warning */}
       {isLocalhost && (
-        <div className="mb-6 bg-amber-900/20 border border-amber-900/40 rounded-xl p-4 space-y-3">
-          <div className="flex items-start gap-3">
-            <svg className="w-4 h-4 text-amber-400 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <div className="card mb-6" style={{ borderColor: 'rgba(255,180,50,0.3)', background: 'rgba(255,180,50,0.08)' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+            <svg style={{ width: 16, height: 16, color: '#fbbf24', marginTop: 2, flexShrink: 0 }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                 d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
             </svg>
             <div>
-              <p className="text-amber-400 text-sm font-medium">Localhost erkannt</p>
-              <p className="text-amber-400/70 text-xs mt-0.5">
-                Der QR Code zeigt gerade auf <code className="bg-amber-900/30 px-1 rounded">localhost</code> — das Handy kann diese Adresse nicht erreichen.
+              <p style={{ fontSize: 12, color: '#fbbf24', fontWeight: 500, letterSpacing: '0.06em' }}>Localhost erkannt</p>
+              <p style={{ fontSize: 11, color: 'rgba(251,191,36,0.7)', marginTop: 4, lineHeight: 1.6 }}>
+                QR Code zeigt auf localhost — Handy kann diese Adresse nicht erreichen.
               </p>
+              <div style={{ marginTop: 12 }}>
+                <label className="label" style={{ color: 'rgba(251,191,36,0.6)' }}>Vercel URL eintragen:</label>
+                <input
+                  className="input"
+                  placeholder="https://deine-app.vercel.app"
+                  value={customUrl}
+                  onChange={e => setCustomUrl(e.target.value)}
+                />
+              </div>
             </div>
-          </div>
-          <div>
-            <p className="label text-amber-400/70">Netlify URL eintragen (nach dem Deploy):</p>
-            <input
-              className="input text-sm"
-              placeholder="https://deine-app.netlify.app"
-              value={customUrl}
-              onChange={e => setCustomUrl(e.target.value)}
-            />
-            <p className="text-xs text-amber-400/50 mt-1.5">
-              Oder: Starte den Server mit <code className="bg-amber-900/30 px-1 rounded">npm run dev -- --host</code> und trage die Netzwerk-IP ein (z.B. http://192.168.1.42:3000)
-            </p>
           </div>
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-2 gap-5">
         {/* QR Code */}
-        <div className="card flex flex-col items-center gap-5">
-          <div className="bg-white p-4 rounded-xl">
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20 }}>
+          <div style={{ background: '#fff', padding: 20, borderRadius: 14 }}>
             <QRCodeSVG
               id="ar-qr-code"
               value={arUrl}
@@ -91,12 +87,12 @@ export default function QRPage() {
               includeMargin={false}
             />
           </div>
-          <div className="text-center">
-            <p className="text-sm font-medium text-gallery-text">AR Gallery QR Code</p>
-            <p className="text-xs text-gallery-muted mt-1">Für alle Besucher — kein Login nötig</p>
+          <div style={{ textAlign: 'center' }}>
+            <p style={{ fontSize: 12, fontWeight: 500, letterSpacing: '0.06em' }}>AR Gallery QR Code</p>
+            <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', marginTop: 4 }}>Für alle Besucher — kein Login nötig</p>
           </div>
-          <button onClick={handleDownloadQR} className="btn-secondary w-full flex items-center justify-center gap-2 text-sm">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <button onClick={handleDownloadQR} className="btn-secondary" style={{ width: '100%' }}>
+            <svg style={{ width: 14, height: 14 }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
                 d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
             </svg>
@@ -105,66 +101,46 @@ export default function QRPage() {
         </div>
 
         {/* Link */}
-        <div className="card flex flex-col gap-5">
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div>
-            <p className="label">AR-Viewer Link</p>
-            <div className="flex gap-2 mt-1">
-              <div className="input text-xs font-mono truncate py-2 flex-1 text-gallery-muted select-all">
-                {arUrl}
-              </div>
+            <label className="label">AR-Viewer Link</label>
+            <div className="input" style={{ fontSize: 11, wordBreak: 'break-all', color: 'rgba(255,255,255,0.6)', cursor: 'text' }}>
+              {arUrl}
             </div>
           </div>
 
           <button
             onClick={handleCopy}
-            className={`btn-primary flex items-center justify-center gap-2 text-sm transition-all ${copied ? 'bg-green-600' : ''}`}
+            className="btn-primary"
+            style={copied ? { background: '#7dffa0', color: '#003820' } : {}}
           >
             {copied ? (
               <>
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg style={{ width: 14, height: 14 }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                 </svg>
                 Kopiert!
               </>
-            ) : (
-              <>
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-                    d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                </svg>
-                Link kopieren
-              </>
-            )}
+            ) : 'Link kopieren'}
           </button>
 
-          <div className="border-t border-gallery-border pt-4 space-y-3">
-            <p className="text-xs font-medium text-gallery-muted uppercase tracking-wider">Hinweise</p>
-            <ul className="space-y-2 text-xs text-gallery-muted">
-              <li className="flex gap-2">
-                <span className="text-gallery-accent">→</span>
-                Funktioniert auf allen modernen Smartphones
-              </li>
-              <li className="flex gap-2">
-                <span className="text-gallery-accent">→</span>
-                HTTPS erforderlich für Kamera-Zugriff
-              </li>
-              <li className="flex gap-2">
-                <span className="text-gallery-accent">→</span>
-                Kein App-Download nötig
-              </li>
-              <li className="flex gap-2">
-                <span className="text-gallery-accent">→</span>
-                Alle aktiven Marker werden geladen
-              </li>
+          <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 20 }}>
+            <p style={{ fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginBottom: 12 }}>Hinweise</p>
+            <ul style={{ display: 'flex', flexDirection: 'column', gap: 10, listStyle: 'none' }}>
+              {['Alle modernen Smartphones', 'HTTPS für Kamera-Zugriff', 'Kein App-Download nötig', 'Alle aktiven Marker werden geladen'].map(hint => (
+                <li key={hint} style={{ fontSize: 11, color: 'rgba(255,255,255,0.55)', display: 'flex', gap: 10, letterSpacing: '0.04em' }}>
+                  <span style={{ color: '#fff' }}>→</span>{hint}
+                </li>
+              ))}
             </ul>
           </div>
         </div>
       </div>
 
-      {/* Instructions for print */}
-      <div className="mt-6 card">
-        <p className="text-sm font-medium text-gallery-text mb-3">Für den Druck</p>
-        <p className="text-xs text-gallery-muted leading-relaxed">
+      {/* Print note */}
+      <div className="card mt-5">
+        <p style={{ fontSize: 12, fontWeight: 500, letterSpacing: '0.06em', marginBottom: 8 }}>Für den Druck</p>
+        <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.55)', lineHeight: 1.7 }}>
           Lade den QR Code als PNG herunter und drucke ihn aus oder platziere ihn digital neben deinen Bildern.
           Besucher scannen den Code, öffnen die Kamera im Browser und halten sie auf ein Bild — das AR-Video erscheint automatisch.
         </p>

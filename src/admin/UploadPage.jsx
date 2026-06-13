@@ -18,13 +18,16 @@ function FileDropzone({ accept, label, hint, file, onFile, icon }) {
 
   return (
     <div
-      className={`relative border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors ${
-        dragging
-          ? 'border-gallery-accent bg-gallery-accent/5'
-          : file
-          ? 'border-gallery-accent/50 bg-gallery-accent/5'
-          : 'border-gallery-border hover:border-gallery-accent/50'
-      }`}
+      style={{
+        position: 'relative',
+        border: `1.5px dashed ${dragging || file ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.25)'}`,
+        borderRadius: 14,
+        padding: '24px',
+        textAlign: 'center',
+        cursor: 'pointer',
+        background: dragging || file ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.04)',
+        transition: 'all 0.2s',
+      }}
       onClick={() => ref.current.click()}
       onDragOver={e => { e.preventDefault(); setDragging(true) }}
       onDragLeave={() => setDragging(false)}
@@ -48,16 +51,16 @@ function FileDropzone({ accept, label, hint, file, onFile, icon }) {
               muted
             />
           )}
-          <p className="text-sm font-medium text-gallery-text">{file.name}</p>
-          <p className="text-xs text-gallery-muted">{(file.size / 1024 / 1024).toFixed(1)} MB</p>
+          <p style={{ fontSize: 13, fontWeight: 500, color: '#fff' }}>{file.name}</p>
+          <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>{(file.size / 1024 / 1024).toFixed(1)} MB</p>
         </div>
       ) : (
-        <div className="space-y-2">
-          <div className="w-10 h-10 rounded-full bg-gallery-bg flex items-center justify-center mx-auto">
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+          <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(255,255,255,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {icon}
           </div>
-          <p className="text-sm font-medium text-gallery-text">{label}</p>
-          <p className="text-xs text-gallery-muted">{hint}</p>
+          <p style={{ fontSize: 12, fontWeight: 500, letterSpacing: '0.06em', color: '#fff' }}>{label}</p>
+          <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.45)' }}>{hint}</p>
         </div>
       )}
     </div>
@@ -70,23 +73,26 @@ function StepIndicator({ current }) {
       {STEPS.map((step, i) => (
         <div key={step} className="flex items-center">
           <div className="flex items-center gap-2">
-            <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold transition-colors ${
-              i < current ? 'bg-green-500 text-white' :
-              i === current ? 'bg-gallery-accent text-gallery-bg' :
-              'bg-gallery-border text-gallery-muted'
-            }`}>
+            <div style={{
+              width: 28, height: 28, borderRadius: '50%',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontSize: 11, fontWeight: 600,
+              background: i < current ? '#7dffa0' : i === current ? '#ffffff' : 'rgba(255,255,255,0.15)',
+              color: i < current ? '#003820' : i === current ? '#2300FB' : 'rgba(255,255,255,0.5)',
+              transition: 'all 0.2s',
+            }}>
               {i < current ? (
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                 </svg>
               ) : i + 1}
             </div>
-            <span className={`text-sm ${i === current ? 'text-gallery-text font-medium' : 'text-gallery-muted'}`}>
+            <span style={{ fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: i === current ? '#fff' : 'rgba(255,255,255,0.45)', fontWeight: 500 }}>
               {step}
             </span>
           </div>
           {i < STEPS.length - 1 && (
-            <div className={`w-12 h-px mx-3 ${i < current ? 'bg-green-500' : 'bg-gallery-border'}`} />
+            <div style={{ width: 48, height: 1, margin: '0 12px', background: i < current ? '#7dffa0' : 'rgba(255,255,255,0.18)' }} />
           )}
         </div>
       ))}
@@ -141,9 +147,11 @@ export default function UploadPage() {
 
   return (
     <div className="p-8 max-w-2xl mx-auto">
-      <div className="mb-8">
-        <h1 className="text-2xl font-semibold text-gallery-text">Neuer AR-Marker</h1>
-        <p className="text-gallery-muted text-sm mt-1">Bild + Video hochladen, .mind-Datei wird automatisch generiert</p>
+      <div className="mb-10">
+        <h1 style={{ fontSize: 26, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Neuer Marker</h1>
+        <p style={{ fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)', marginTop: 6 }}>
+          Bild + Video hochladen · .mind-Datei wird automatisch generiert
+        </p>
       </div>
 
       <StepIndicator current={step} />
@@ -155,7 +163,7 @@ export default function UploadPage() {
             <label className="label">Titel</label>
             <input
               className="input"
-              placeholder="z.B. Landschaft im Wohnzimmer"
+              placeholder="z.B. Portrait Nr. 3"
               value={title}
               onChange={e => setTitle(e.target.value)}
             />
@@ -171,7 +179,7 @@ export default function UploadPage() {
                 file={imageFile}
                 onFile={setImageFile}
                 icon={
-                  <svg className="w-5 h-5 text-gallery-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg style={{ width: 20, height: 20, color: 'rgba(255,255,255,0.5)' }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
                       d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                   </svg>
@@ -188,7 +196,7 @@ export default function UploadPage() {
                 file={videoFile}
                 onFile={setVideoFile}
                 icon={
-                  <svg className="w-5 h-5 text-gallery-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg style={{ width: 20, height: 20, color: 'rgba(255,255,255,0.5)' }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
                       d="M15 10l4.553-2.069A1 1 0 0121 8.81v6.38a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
                   </svg>
@@ -198,20 +206,20 @@ export default function UploadPage() {
           </div>
 
           {videoFile && !videoFile.name.endsWith('.webm') && !videoFile.name.endsWith('.gif') && (
-            <div className="text-amber-400 text-xs bg-amber-900/20 border border-amber-900/30 rounded-lg px-4 py-3">
-              Tipp: Für transparenten Hintergrund bitte WebM mit Alpha-Kanal oder animiertes GIF verwenden. MP4 hat keinen Alpha-Kanal.
+            <div style={{ fontSize: 11, color: '#fbbf24', background: 'rgba(255,180,50,0.08)', border: '1px solid rgba(255,180,50,0.25)', borderRadius: 10, padding: '12px 16px' }}>
+              Tipp: Für transparenten Hintergrund WebM mit Alpha-Kanal oder GIF verwenden.
             </div>
           )}
 
           {videoFile?.name.endsWith('.gif') && (
-            <div className="text-green-400 text-xs bg-green-900/20 border border-green-900/30 rounded-lg px-4 py-3">
+            <div style={{ fontSize: 11, color: '#7dffa0', background: 'rgba(100,255,150,0.08)', border: '1px solid rgba(100,255,150,0.25)', borderRadius: 10, padding: '12px 16px' }}>
               GIF erkannt — wird automatisch als animiertes AR-Overlay geladen.
             </div>
           )}
 
           {error && (
-            <div className="text-red-400 text-sm bg-red-900/20 border border-red-900/30 rounded-lg px-4 py-3">
-              ⚠ {error}
+            <div style={{ fontSize: 12, color: '#ff9090', background: 'rgba(255,60,60,0.08)', border: '1px solid rgba(255,60,60,0.25)', borderRadius: 10, padding: '12px 16px' }}>
+              {error}
             </div>
           )}
 
@@ -237,34 +245,35 @@ export default function UploadPage() {
       {/* Step 2: Upload */}
       {step === 2 && (
         <div className="space-y-6">
-          <div className="card space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-green-500/20 flex items-center justify-center">
-                <svg className="w-4 h-4 text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'rgba(100,255,150,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <svg style={{ width: 16, height: 16, color: '#7dffa0' }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
                 </svg>
               </div>
               <div>
-                <p className="text-sm font-medium text-gallery-text">.mind-Datei generiert</p>
-                <p className="text-xs text-gallery-muted">{(mindFile?.size / 1024).toFixed(0)} KB</p>
+                <p style={{ fontSize: 13, fontWeight: 500, color: '#fff' }}>.mind-Datei generiert</p>
+                <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>{(mindFile?.size / 1024).toFixed(0)} KB</p>
               </div>
             </div>
-
-            <div className="border-t border-gallery-border pt-4 space-y-2 text-sm text-gallery-muted">
-              <p>Titel: <span className="text-gallery-text">{title}</span></p>
-              <p>Bild: <span className="text-gallery-text">{imageFile?.name}</span></p>
-              <p>Video: <span className="text-gallery-text">{videoFile?.name}</span></p>
+            <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {[['Titel', title], ['Bild', imageFile?.name], ['Video', videoFile?.name]].map(([k, v]) => (
+                <p key={k} style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>
+                  {k}: <span style={{ color: '#fff' }}>{v}</span>
+                </p>
+              ))}
             </div>
           </div>
 
           {error && (
-            <div className="text-red-400 text-sm bg-red-900/20 border border-red-900/30 rounded-lg px-4 py-3">
+            <div style={{ fontSize: 12, color: '#ff9090', background: 'rgba(255,60,60,0.08)', border: '1px solid rgba(255,60,60,0.25)', borderRadius: 10, padding: '12px 16px' }}>
               {error}
             </div>
           )}
 
           {uploadProgress && (
-            <div className="text-gallery-accent text-sm text-center">{uploadProgress}</div>
+            <div style={{ fontSize: 12, color: '#fff', textAlign: 'center', letterSpacing: '0.06em' }}>{uploadProgress}</div>
           )}
 
           <div className="flex gap-3">

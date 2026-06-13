@@ -3,61 +3,156 @@
 @tailwind utilities;
 
 @layer base {
-  * {
-    box-sizing: border-box;
+  :root {
+    --glass-bg:      rgba(255,255,255,0.10);
+    --glass-bg-hover:rgba(255,255,255,0.15);
+    --glass-border:  rgba(255,255,255,0.22);
+    --glass-shadow:  0 8px 40px rgba(0,0,20,0.35), inset 0 1px 0 rgba(255,255,255,0.28);
+    --glass-blur:    blur(28px) saturate(180%);
+    --white-60: rgba(255,255,255,0.60);
+    --white-30: rgba(255,255,255,0.30);
+    --white-15: rgba(255,255,255,0.15);
+    --white-08: rgba(255,255,255,0.08);
+    --radius-lg: 20px;
+    --radius-md: 14px;
   }
+
+  * { box-sizing: border-box; }
 
   body {
-    @apply bg-gallery-bg text-gallery-text font-sans;
-    -webkit-font-smoothing: antialiased;
+    font-family: 'Futura', 'Century Gothic', 'Trebuchet MS', system-ui, sans-serif;
+    font-weight: 500;
+    background: #2300FB;
+    background-image:
+      radial-gradient(ellipse 80% 60% at 15% 5%,  rgba(120,80,255,0.40) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 70% at 85% 95%, rgba(0,0,180,0.45)   0%, transparent 60%);
+    background-attachment: fixed;
+    color: #ffffff;
+    min-height: 100vh;
     margin: 0;
     padding: 0;
+    -webkit-font-smoothing: antialiased;
   }
 
-  ::-webkit-scrollbar {
-    width: 6px;
-  }
-
-  ::-webkit-scrollbar-track {
-    @apply bg-gallery-bg;
-  }
-
-  ::-webkit-scrollbar-thumb {
-    @apply bg-gallery-border rounded-full;
-  }
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
 }
 
 @layer components {
-  .btn-primary {
-    @apply bg-gallery-accent text-gallery-bg font-medium px-5 py-2.5 rounded-lg
-           hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed;
+
+  /* ── Glass card ── */
+  .card {
+    background: var(--glass-bg);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--glass-shadow);
+    padding: 1.5rem;
+    transition: background 0.2s, border-color 0.2s;
   }
+  .card:hover {
+    background: var(--glass-bg-hover);
+    border-color: rgba(255,255,255,0.32);
+  }
+
+  /* ── Buttons ── */
+  .btn-primary {
+    background: #ffffff;
+    color: #2300FB;
+    font-family: inherit;
+    font-weight: 500;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.625rem 1.25rem;
+    border-radius: var(--radius-md);
+    border: none;
+    cursor: pointer;
+    transition: opacity 0.2s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+  .btn-primary:hover    { opacity: 0.88; }
+  .btn-primary:disabled { opacity: 0.35; cursor: not-allowed; }
 
   .btn-secondary {
-    @apply bg-gallery-surface text-gallery-text border border-gallery-border font-medium px-5 py-2.5 rounded-lg
-           hover:border-gallery-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed;
+    background: var(--white-08);
+    color: #ffffff;
+    font-family: inherit;
+    font-weight: 500;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.625rem 1.25rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--glass-border);
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
   }
+  .btn-secondary:hover    { background: var(--white-15); border-color: rgba(255,255,255,0.40); }
+  .btn-secondary:disabled { opacity: 0.35; cursor: not-allowed; }
 
   .btn-danger {
-    @apply bg-red-900/30 text-red-400 border border-red-900/50 font-medium px-5 py-2.5 rounded-lg
-           hover:bg-red-900/50 transition-colors;
+    background: rgba(255,60,60,0.12);
+    color: #ff9090;
+    font-family: inherit;
+    font-weight: 500;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 0.625rem 1.25rem;
+    border-radius: var(--radius-md);
+    border: 1px solid rgba(255,60,60,0.28);
+    cursor: pointer;
+    transition: background 0.2s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
   }
+  .btn-danger:hover { background: rgba(255,60,60,0.22); }
 
-  .card {
-    @apply bg-gallery-surface border border-gallery-border rounded-xl p-6;
-  }
-
+  /* ── Input ── */
   .input {
-    @apply bg-gallery-bg border border-gallery-border rounded-lg px-4 py-2.5 text-gallery-text
-           focus:outline-none focus:border-gallery-accent transition-colors w-full
-           placeholder:text-gallery-muted;
+    background: var(--white-08);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md);
+    color: #ffffff;
+    font-family: inherit;
+    font-weight: 500;
+    font-size: 0.8125rem;
+    letter-spacing: 0.04em;
+    padding: 0.75rem 1rem;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .input::placeholder { color: var(--white-30); }
+  .input:focus {
+    border-color: rgba(255,255,255,0.55);
+    background: var(--white-15);
   }
 
+  /* ── Label ── */
   .label {
-    @apply text-sm text-gallery-muted font-medium mb-1.5 block;
+    display: block;
+    font-size: 0.625rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--white-60);
+    margin-bottom: 0.5rem;
+    font-weight: 500;
   }
 
-  .status-dot {
-    @apply w-2 h-2 rounded-full inline-block;
-  }
+  /* ── Status dot ── */
+  .status-dot { @apply w-2 h-2 rounded-full inline-block; }
 }

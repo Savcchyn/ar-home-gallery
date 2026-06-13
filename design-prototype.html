@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AR Gallery — Design Prototyp</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&display=swap');
+
+    /* ── Futura fallback stack ── */
+    :root {
+      --blue:        #2300FB;
+      --blue-deep:   #1700cc;
+      --blue-light:  #3d1fff;
+      --white:       #ffffff;
+      --white-60:    rgba(255,255,255,0.6);
+      --white-30:    rgba(255,255,255,0.3);
+      --white-15:    rgba(255,255,255,0.15);
+      --white-08:    rgba(255,255,255,0.08);
+      --white-04:    rgba(255,255,255,0.04);
+
+      /* Liquid Glass */
+      --glass-bg:      rgba(255,255,255,0.10);
+      --glass-bg-hover:rgba(255,255,255,0.15);
+      --glass-border:  rgba(255,255,255,0.22);
+      --glass-shadow:  0 8px 40px rgba(0,0,20,0.35), inset 0 1px 0 rgba(255,255,255,0.28);
+      --glass-blur:    blur(28px) saturate(180%);
+
+      --radius-lg: 20px;
+      --radius-md: 14px;
+      --radius-sm: 10px;
+
+      --font: 'Futura', 'Century Gothic', 'Trebuchet MS', 'Jost', sans-serif;
+    }
+
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: var(--font);
+      font-weight: 500;
+      background: var(--blue);
+      color: var(--white);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Animated background gradient */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background:
+        radial-gradient(ellipse 80% 60% at 20% 10%, rgba(120,80,255,0.35) 0%, transparent 60%),
+        radial-gradient(ellipse 60% 80% at 80% 90%, rgba(0,0,180,0.4) 0%, transparent 60%),
+        radial-gradient(ellipse 50% 50% at 50% 50%, rgba(35,0,251,1) 0%, rgba(15,0,180,1) 100%);
+      pointer-events: none;
+    }
+
+    /* ── Layout ── */
+    .app { display: flex; min-height: 100vh; position: relative; z-index: 1; }
+
+    /* ── Sidebar ── */
+    aside {
+      width: 220px;
+      flex-shrink: 0;
+      background: rgba(255,255,255,0.07);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border-right: 1px solid var(--glass-border);
+      display: flex;
+      flex-direction: column;
+      position: sticky; top: 0; height: 100vh;
+    }
+
+    .brand {
+      padding: 28px 24px 24px;
+      border-bottom: 1px solid var(--white-15);
+    }
+    .brand-logo {
+      width: 36px; height: 36px;
+      border-radius: var(--radius-sm);
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 12px;
+    }
+    .brand-logo svg { width: 18px; height: 18px; }
+    .brand h1 { font-size: 15px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
+    .brand p  { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--white-60); margin-top: 2px; }
+
+    nav { flex: 1; padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; }
+
+    .nav-item {
+      display: flex; align-items: center; gap: 12px;
+      padding: 11px 14px; border-radius: var(--radius-sm);
+      font-size: 13px; letter-spacing: 0.05em;
+      color: var(--white-60);
+      cursor: pointer; transition: all 0.2s;
+      border: 1px solid transparent;
+      text-decoration: none;
+    }
+    .nav-item:hover {
+      color: var(--white);
+      background: var(--white-08);
+    }
+    .nav-item.active {
+      color: var(--white);
+      background: var(--glass-bg);
+      border-color: var(--glass-border);
+      box-shadow: 0 2px 12px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.15);
+    }
+    .nav-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+    .nav-footer {
+      padding: 12px; border-top: 1px solid var(--white-15);
+    }
+
+    /* ── Main ── */
+    main { flex: 1; padding: 48px 52px; overflow-y: auto; }
+
+    /* ── Page header ── */
+    .page-header { margin-bottom: 40px; }
+    .page-header h2 {
+      font-size: 28px; font-weight: 500;
+      letter-spacing: 0.06em; text-transform: uppercase;
+    }
+    .page-header p {
+      font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--white-60); margin-top: 6px;
+    }
+
+    /* ── Glass card ── */
+    .glass {
+      background: var(--glass-bg);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--glass-shadow);
+    }
+    .glass:hover {
+      background: var(--glass-bg-hover);
+      border-color: rgba(255,255,255,0.32);
+    }
+
+    /* ── Stats row ── */
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 40px; }
+    .stat-card { padding: 24px 28px; }
+    .stat-label { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--white-60); }
+    .stat-value { font-size: 40px; font-weight: 300; letter-spacing: -0.01em; margin-top: 8px; line-height: 1; }
+    .stat-sub   { font-size: 11px; color: var(--white-60); margin-top: 6px; letter-spacing: 0.04em; }
+
+    /* ── Section label ── */
+    .section-label {
+      font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
+      color: var(--white-60); margin-bottom: 16px;
+    }
+
+    /* ── Marker list ── */
+    .marker-list { display: flex; flex-direction: column; gap: 10px; }
+    .marker-row {
+      display: flex; align-items: center; gap: 20px;
+      padding: 16px 20px;
+      transition: all 0.2s;
+      cursor: default;
+    }
+    .marker-thumb {
+      width: 56px; height: 42px;
+      border-radius: var(--radius-sm);
+      overflow: hidden; flex-shrink: 0;
+      border: 1px solid var(--white-15);
+      background: var(--white-08);
+    }
+    .marker-thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .marker-info { flex: 1; min-width: 0; }
+    .marker-title {
+      font-size: 13px; font-weight: 500; letter-spacing: 0.04em;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .marker-meta { font-size: 10px; color: var(--white-60); margin-top: 3px; letter-spacing: 0.08em; text-transform: uppercase; }
+
+    .badge {
+      display: flex; align-items: center; gap: 6px;
+      padding: 5px 12px; border-radius: 100px;
+      font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    .badge-green {
+      background: rgba(100,255,150,0.12);
+      border: 1px solid rgba(100,255,150,0.3);
+      color: #7dffa0;
+    }
+    .badge-muted {
+      background: var(--white-08);
+      border: 1px solid var(--white-15);
+      color: var(--white-60);
+    }
+    .badge-dot { width: 5px; height: 5px; border-radius: 50%; }
+    .badge-dot-green { background: #7dffa0; }
+    .badge-dot-muted { background: var(--white-30); }
+
+    .marker-actions { display: flex; gap: 8px; }
+
+    /* ── Buttons ── */
+    .btn {
+      font-family: var(--font);
+      font-size: 11px; font-weight: 500;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      border-radius: var(--radius-sm);
+      padding: 9px 18px; cursor: pointer;
+      transition: all 0.2s; border: none;
+    }
+    .btn-primary {
+      background: var(--white);
+      color: var(--blue);
+    }
+    .btn-primary:hover { background: rgba(255,255,255,0.88); }
+
+    .btn-ghost {
+      background: var(--white-08);
+      border: 1px solid var(--glass-border);
+      color: var(--white-60);
+    }
+    .btn-ghost:hover { background: var(--white-15); color: var(--white); }
+
+    .btn-danger {
+      background: rgba(255,60,60,0.12);
+      border: 1px solid rgba(255,60,60,0.3);
+      color: #ff8080;
+    }
+
+    /* ── Marker overview grid ── */
+    .marker-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+    .marker-card { padding: 0; overflow: hidden; }
+    .marker-card-img {
+      width: 100%; aspect-ratio: 4/3;
+      object-fit: contain;
+      background: var(--white-04);
+      display: block;
+    }
+    .marker-card-body { padding: 18px 20px; border-top: 1px solid var(--white-15); }
+    .marker-card-title { font-size: 13px; font-weight: 500; letter-spacing: 0.05em; }
+    .marker-card-meta { font-size: 10px; color: var(--white-60); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 4px; }
+    .marker-card-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+
+    /* ── Upload area ── */
+    .upload-zone {
+      border: 1.5px dashed var(--white-30);
+      border-radius: var(--radius-lg);
+      background: var(--white-04);
+      padding: 48px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .upload-zone:hover { border-color: var(--white-60); background: var(--white-08); }
+    .upload-icon { font-size: 28px; margin-bottom: 12px; opacity: 0.5; }
+    .upload-label { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--white-60); }
+    .upload-sub { font-size: 10px; color: var(--white-30); margin-top: 6px; }
+
+    /* ── Input ── */
+    .input-field {
+      width: 100%;
+      background: var(--white-08);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius-sm);
+      color: var(--white);
+      font-family: var(--font);
+      font-size: 13px; font-weight: 500; letter-spacing: 0.04em;
+      padding: 13px 16px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .input-field::placeholder { color: var(--white-30); }
+    .input-field:focus { border-color: rgba(255,255,255,0.5); background: var(--white-15); }
+    .input-label { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--white-60); margin-bottom: 8px; display: block; }
+
+    /* ── QR Page ── */
+    .qr-wrap { background: var(--white); border-radius: var(--radius-md); padding: 20px; display: inline-block; }
+
+    /* ── Tabs (page switcher for prototype) ── */
+    .proto-tabs {
+      position: fixed; top: 20px; right: 20px; z-index: 999;
+      display: flex; gap: 6px;
+      background: rgba(0,0,0,0.4);
+      backdrop-filter: blur(20px);
+      border: 1px solid var(--white-15);
+      border-radius: 100px; padding: 5px;
+    }
+    .proto-tab {
+      font-family: var(--font);
+      font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+      padding: 7px 16px; border-radius: 100px;
+      cursor: pointer; border: none;
+      background: transparent; color: var(--white-60);
+      transition: all 0.2s;
+    }
+    .proto-tab.active { background: var(--white); color: var(--blue); }
+
+    .page { display: none; }
+    .page.active { display: flex; flex: 1; }
+
+    /* ── Divider ── */
+    hr { border: none; border-top: 1px solid var(--white-15); margin: 32px 0; }
+
+    /* ── Top bar (mobile viewer) ── */
+    .topbar {
+      font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--white-60); margin-bottom: 40px;
+    }
+
+    /* ── Mobile preview frame ── */
+    .mobile-frame {
+      width: 320px; height: 620px; flex-shrink: 0;
+      border: 1.5px solid var(--glass-border);
+      border-radius: 40px;
+      overflow: hidden; position: relative;
+      box-shadow: 0 40px 80px rgba(0,0,0,0.5);
+      background: #000;
+    }
+    .mobile-inner {
+      position: absolute; inset: 0;
+      background: var(--blue);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 20px; padding: 32px;
+    }
+    .mobile-inner::before {
+      content: '';
+      position: absolute; inset: 0;
+      background:
+        radial-gradient(ellipse 100% 60% at 30% 20%, rgba(120,80,255,0.4) 0%, transparent 60%),
+        radial-gradient(ellipse 80% 80% at 70% 80%, rgba(0,0,160,0.5) 0%, transparent 60%);
+    }
+    .mobile-content { position: relative; z-index: 1; width: 100%; text-align: center; }
+    .mobile-spinner {
+      width: 40px; height: 40px;
+      border: 2px solid rgba(255,255,255,0.2);
+      border-top-color: var(--white);
+      border-radius: 50%;
+      margin: 0 auto 16px;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .mobile-title { font-size: 20px; letter-spacing: 0.1em; text-transform: uppercase; }
+    .mobile-sub { font-size: 10px; color: var(--white-60); letter-spacing: 0.08em; margin-top: 8px; line-height: 1.6; }
+
+    .mobile-btn {
+      width: 100%;
+      background: var(--white);
+      color: var(--blue);
+      font-family: var(--font);
+      font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase;
+      border: none; border-radius: var(--radius-md);
+      padding: 15px; cursor: pointer;
+      position: relative; z-index: 1;
+    }
+
+    /* AR overlay status pill */
+    .status-pill {
+      position: absolute; bottom: 80px; left: 20px;
+      background: rgba(10,10,30,0.7);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--white-15);
+      border-radius: 14px; padding: 10px 14px;
+      display: flex; align-items: center; gap: 10px;
+      z-index: 1;
+    }
+    .status-thumb { width: 36px; height: 36px; border-radius: 6px; background: var(--white-15); flex-shrink: 0; }
+    .status-label { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--white-60); }
+    .status-playing { font-size: 11px; color: #7dffa0; display: flex; align-items: center; gap: 5px; }
+    .status-playing::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #7dffa0; display: inline-block; }
+
+    /* ── Login page ── */
+    .login-wrap {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 100vh; width: 100%;
+    }
+    .login-card { width: 360px; padding: 44px 40px; }
+    .login-logo { margin-bottom: 36px; }
+    .login-logo h1 { font-size: 18px; letter-spacing: 0.12em; text-transform: uppercase; }
+    .login-logo p { font-size: 10px; color: var(--white-60); letter-spacing: 0.1em; text-transform: uppercase; margin-top: 4px; }
+  </style>
+</head>
+<body>
+
+<!-- Page switcher -->
+<div class="proto-tabs">
+  <button class="proto-tab active" onclick="showPage('dashboard')">Dashboard</button>
+  <button class="proto-tab" onclick="showPage('markers')">Marker</button>
+  <button class="proto-tab" onclick="showPage('upload')">Upload</button>
+  <button class="proto-tab" onclick="showPage('qr')">QR</button>
+  <button class="proto-tab" onclick="showPage('ar')">AR Viewer</button>
+  <button class="proto-tab" onclick="showPage('login')">Login</button>
+</div>
+
+<!-- ═══════════════════════════════ DASHBOARD ═══════════════════════════════ -->
+<div id="page-dashboard" class="page active app">
+  <aside>
+    <div class="brand">
+      <div class="brand-logo">
+        <svg fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+        </svg>
+      </div>
+      <h1>AR Gallery</h1>
+      <p>Admin</p>
+    </div>
+    <nav>
+      <a class="nav-item active" href="#">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4a2 2 0 012 2v4a2 2 0 01-2 2H5a2 2 0 01-2-2V7zM13 7a2 2 0 012-2h4a2 2 0 012 2v4a2 2 0 01-2 2h-4a2 2 0 01-2-2V7zM3 17a2 2 0 012-2h4a2 2 0 012 2v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2zM13 17a2 2 0 012-2h4a2 2 0 012 2v2a2 2 0 01-2 2h-4a2 2 0 01-2-2v-2z"/></svg>
+        Dashboard
+      </a>
+      <a class="nav-item" href="#">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+        Upload
+      </a>
+      <a class="nav-item" href="#">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+        Marker-Übersicht
+      </a>
+      <a class="nav-item" href="#">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
+        QR & Link
+      </a>
+    </nav>
+    <div class="nav-footer">
+      <a class="nav-item" href="#">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+        Logout
+      </a>
+    </div>
+  </aside>
+
+  <main>
+    <div class="page-header" style="display:flex;align-items:flex-start;justify-content:space-between">
+      <div>
+        <h2>Dashboard</h2>
+        <p>Verwalte deine AR-Marker</p>
+      </div>
+      <button class="btn btn-primary">+ Neuer Marker</button>
+    </div>
+
+    <div class="stats">
+      <div class="glass stat-card">
+        <div class="stat-label">Gesamt</div>
+        <div class="stat-value">3</div>
+        <div class="stat-sub">Max. 15 Marker</div>
+      </div>
+      <div class="glass stat-card">
+        <div class="stat-label">Aktiv</div>
+        <div class="stat-value">3</div>
+        <div class="stat-sub">Im AR-Viewer geladen</div>
+      </div>
+      <div class="glass stat-card">
+        <div class="stat-label">Inaktiv</div>
+        <div class="stat-value">0</div>
+        <div class="stat-sub">Ausgeblendet</div>
+      </div>
+    </div>
+
+    <p class="section-label">Alle Marker</p>
+    <div class="marker-list">
+      <div class="glass marker-row">
+        <div class="marker-thumb"><div style="width:100%;height:100%;background:rgba(255,255,255,0.1)"></div></div>
+        <div class="marker-info">
+          <div class="marker-title">SATC</div>
+          <div class="marker-meta">Video (MP4) · 13. Jun 2026</div>
+        </div>
+        <div class="badge badge-green"><span class="badge-dot badge-dot-green"></span>Aktiv</div>
+        <div class="marker-actions">
+          <button class="btn btn-ghost">Deaktivieren</button>
+          <button class="btn btn-danger">Löschen</button>
+        </div>
+      </div>
+      <div class="glass marker-row">
+        <div class="marker-thumb"><div style="width:100%;height:100%;background:rgba(255,255,255,0.1)"></div></div>
+        <div class="marker-info">
+          <div class="marker-title">SilverEye</div>
+          <div class="marker-meta">Video (MP4) · 12. Jun 2026</div>
+        </div>
+        <div class="badge badge-green"><span class="badge-dot badge-dot-green"></span>Aktiv</div>
+        <div class="marker-actions">
+          <button class="btn btn-ghost">Deaktivieren</button>
+          <button class="btn btn-danger">Löschen</button>
+        </div>
+      </div>
+      <div class="glass marker-row">
+        <div class="marker-thumb"><div style="width:100%;height:100%;background:rgba(255,255,255,0.1)"></div></div>
+        <div class="marker-info">
+          <div class="marker-title">JVN_01</div>
+          <div class="marker-meta">GIF · 11. Jun 2026</div>
+        </div>
+        <div class="badge badge-muted"><span class="badge-dot badge-dot-muted"></span>Inaktiv</div>
+        <div class="marker-actions">
+          <button class="btn btn-ghost">Aktivieren</button>
+          <button class="btn btn-danger">Löschen</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ═══════════════════════════════ MARKER ÜBERSICHT ═══════════════════════════════ -->
+<div id="page-markers" class="page app">
+  <aside>
+    <div class="brand">
+      <div class="brand-logo">
+        <svg fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+      </div>
+      <h1>AR Gallery</h1><p>Admin</p>
+    </div>
+    <nav>
+      <a class="nav-item" href="#">Dashboard</a>
+      <a class="nav-item" href="#">Upload</a>
+      <a class="nav-item active" href="#">Marker-Übersicht</a>
+      <a class="nav-item" href="#">QR & Link</a>
+    </nav>
+    <div class="nav-footer"><a class="nav-item" href="#">Logout</a></div>
+  </aside>
+  <main>
+    <div class="page-header">
+      <h2>Marker-Übersicht</h2>
+      <p>Alle aktiven Image Marker</p>
+    </div>
+    <div class="marker-grid">
+      <div class="glass marker-card">
+        <div style="background:rgba(255,255,255,0.05);aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.2);font-size:12px;letter-spacing:0.1em;">BILD</div>
+        <div class="marker-card-body">
+          <div class="marker-card-title">SATC</div>
+          <div class="marker-card-meta">Video (MP4)</div>
+          <div class="marker-card-footer">
+            <span style="font-size:10px;color:rgba(255,255,255,0.4);letter-spacing:0.08em;">13. Jun 2026</span>
+            <div class="badge badge-green"><span class="badge-dot badge-dot-green"></span>Aktiv</div>
+          </div>
+        </div>
+      </div>
+      <div class="glass marker-card">
+        <div style="background:rgba(255,255,255,0.05);aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.2);font-size:12px;letter-spacing:0.1em;">BILD</div>
+        <div class="marker-card-body">
+          <div class="marker-card-title">SilverEye</div>
+          <div class="marker-card-meta">Video (MP4)</div>
+          <div class="marker-card-footer">
+            <span style="font-size:10px;color:rgba(255,255,255,0.4);letter-spacing:0.08em;">12. Jun 2026</span>
+            <div class="badge badge-green"><span class="badge-dot badge-dot-green"></span>Aktiv</div>
+          </div>
+        </div>
+      </div>
+      <div class="glass marker-card">
+        <div style="background:rgba(255,255,255,0.05);aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.2);font-size:12px;letter-spacing:0.1em;">BILD</div>
+        <div class="marker-card-body">
+          <div class="marker-card-title">JVN_01</div>
+          <div class="marker-card-meta">GIF</div>
+          <div class="marker-card-footer">
+            <span style="font-size:10px;color:rgba(255,255,255,0.4);letter-spacing:0.08em;">11. Jun 2026</span>
+            <div class="badge badge-muted"><span class="badge-dot badge-dot-muted"></span>Inaktiv</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ═══════════════════════════════ UPLOAD ═══════════════════════════════ -->
+<div id="page-upload" class="page app">
+  <aside>
+    <div class="brand">
+      <div class="brand-logo"><svg fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg></div>
+      <h1>AR Gallery</h1><p>Admin</p>
+    </div>
+    <nav>
+      <a class="nav-item" href="#">Dashboard</a>
+      <a class="nav-item active" href="#">Upload</a>
+      <a class="nav-item" href="#">Marker-Übersicht</a>
+      <a class="nav-item" href="#">QR & Link</a>
+    </nav>
+    <div class="nav-footer"><a class="nav-item" href="#">Logout</a></div>
+  </aside>
+  <main style="max-width:640px">
+    <div class="page-header">
+      <h2>Neuer Marker</h2>
+      <p>Bild + Video hochladen</p>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:24px">
+      <div>
+        <label class="input-label">Titel</label>
+        <input class="input-field" placeholder="z.B. Portrait Nr. 3" />
+      </div>
+      <div>
+        <label class="input-label">Target-Bild (JPG / PNG)</label>
+        <div class="upload-zone">
+          <div class="upload-icon">🖼</div>
+          <div class="upload-label">Bild hierher ziehen oder klicken</div>
+          <div class="upload-sub">JPG, PNG · Max 10 MB</div>
+        </div>
+      </div>
+      <div>
+        <label class="input-label">Overlay-Video (MP4 / GIF)</label>
+        <div class="upload-zone">
+          <div class="upload-icon">🎬</div>
+          <div class="upload-label">Video hierher ziehen oder klicken</div>
+          <div class="upload-sub">MP4, GIF · Max 50 MB</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:12px;padding-top:8px">
+        <button class="btn btn-ghost" style="flex:1">Abbrechen</button>
+        <button class="btn btn-primary" style="flex:2">Marker erstellen</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ═══════════════════════════════ QR ═══════════════════════════════ -->
+<div id="page-qr" class="page app">
+  <aside>
+    <div class="brand">
+      <div class="brand-logo"><svg fill="none" viewBox="0 0 24 24" stroke="white" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg></div>
+      <h1>AR Gallery</h1><p>Admin</p>
+    </div>
+    <nav>
+      <a class="nav-item" href="#">Dashboard</a>
+      <a class="nav-item" href="#">Upload</a>
+      <a class="nav-item" href="#">Marker-Übersicht</a>
+      <a class="nav-item active" href="#">QR & Link</a>
+    </nav>
+    <div class="nav-footer"><a class="nav-item" href="#">Logout</a></div>
+  </aside>
+  <main>
+    <div class="page-header">
+      <h2>QR & Link</h2>
+      <p>AR-Viewer teilen</p>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;max-width:700px">
+      <div class="glass" style="padding:32px;display:flex;flex-direction:column;align-items:center;gap:20px">
+        <div class="qr-wrap">
+          <svg width="160" height="160" viewBox="0 0 160 160">
+            <rect width="160" height="160" fill="white"/>
+            <!-- simplified QR placeholder -->
+            <rect x="10" y="10" width="50" height="50" fill="none" stroke="#2300FB" stroke-width="4"/>
+            <rect x="20" y="20" width="30" height="30" fill="#2300FB"/>
+            <rect x="100" y="10" width="50" height="50" fill="none" stroke="#2300FB" stroke-width="4"/>
+            <rect x="110" y="20" width="30" height="30" fill="#2300FB"/>
+            <rect x="10" y="100" width="50" height="50" fill="none" stroke="#2300FB" stroke-width="4"/>
+            <rect x="20" y="110" width="30" height="30" fill="#2300FB"/>
+            <rect x="70" y="10" width="10" height="10" fill="#2300FB"/>
+            <rect x="70" y="30" width="10" height="10" fill="#2300FB"/>
+            <rect x="70" y="50" width="20" height="10" fill="#2300FB"/>
+            <rect x="70" y="70" width="10" height="20" fill="#2300FB"/>
+            <rect x="90" y="70" width="10" height="10" fill="#2300FB"/>
+            <rect x="110" y="70" width="10" height="20" fill="#2300FB"/>
+            <rect x="130" y="70" width="20" height="10" fill="#2300FB"/>
+            <rect x="70" y="100" width="20" height="10" fill="#2300FB"/>
+            <rect x="100" y="100" width="10" height="20" fill="#2300FB"/>
+            <rect x="120" y="100" width="20" height="10" fill="#2300FB"/>
+            <rect x="70" y="120" width="10" height="10" fill="#2300FB"/>
+            <rect x="90" y="120" width="10" height="10" fill="#2300FB"/>
+            <rect x="110" y="120" width="40" height="10" fill="#2300FB"/>
+            <rect x="70" y="140" width="30" height="10" fill="#2300FB"/>
+            <rect x="120" y="140" width="30" height="10" fill="#2300FB"/>
+          </svg>
+        </div>
+        <p style="font-size:12px;letter-spacing:0.08em;text-align:center;color:var(--white-60)">AR Gallery QR Code</p>
+        <button class="btn btn-ghost" style="width:100%">Als PNG laden</button>
+      </div>
+      <div class="glass" style="padding:32px;display:flex;flex-direction:column;gap:20px">
+        <div>
+          <label class="input-label">AR-Viewer Link</label>
+          <div class="input-field" style="font-size:11px;word-break:break-all;color:var(--white-60);cursor:text">
+            https://ar-home-gallery-2-1n45.vercel.app
+          </div>
+        </div>
+        <button class="btn btn-primary">Link kopieren</button>
+        <hr/>
+        <ul style="display:flex;flex-direction:column;gap:10px;list-style:none">
+          <li style="font-size:11px;color:var(--white-60);letter-spacing:0.04em;display:flex;gap:10px"><span style="color:var(--white)">→</span>Alle modernen Smartphones</li>
+          <li style="font-size:11px;color:var(--white-60);letter-spacing:0.04em;display:flex;gap:10px"><span style="color:var(--white)">→</span>HTTPS für Kamera-Zugriff</li>
+          <li style="font-size:11px;color:var(--white-60);letter-spacing:0.04em;display:flex;gap:10px"><span style="color:var(--white)">→</span>Kein App-Download nötig</li>
+        </ul>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ═══════════════════════════════ AR VIEWER (mobile) ═══════════════════════════════ -->
+<div id="page-ar" class="page" style="align-items:center;justify-content:center;min-height:100vh;gap:60px;padding:60px">
+  <div>
+    <p style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:var(--white-60);margin-bottom:24px">Splash Screen</p>
+    <div class="mobile-frame">
+      <div class="mobile-inner">
+        <div class="mobile-content">
+          <div class="mobile-spinner"></div>
+          <div class="mobile-title">AR Gallery</div>
+          <div class="mobile-sub">3 Bilder verfügbar · Halte die Kamera auf ein Bild an der Wand</div>
+        </div>
+        <button class="mobile-btn">Kamera starten</button>
+      </div>
+    </div>
+  </div>
+  <div>
+    <p style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;color:var(--white-60);margin-bottom:24px">AR aktiv — Bild erkannt</p>
+    <div class="mobile-frame">
+      <div style="position:absolute;inset:0;background:#111;display:flex;align-items:center;justify-content:center">
+        <div style="width:80%;height:60%;border:1.5px solid rgba(255,255,255,0.2);border-radius:4px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.15);font-size:11px;letter-spacing:0.1em;">KAMERA</div>
+      </div>
+      <div class="status-pill">
+        <div class="status-thumb"></div>
+        <div>
+          <div class="status-label">SilverEye</div>
+          <div class="status-playing">Wird abgespielt</div>
+        </div>
+      </div>
+      <!-- Bottom controls -->
+      <div style="position:absolute;bottom:24px;left:0;right:0;display:flex;justify-content:center;gap:12px;z-index:1">
+        <button style="width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,0.1);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,0.2);color:white;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center;">🔇</button>
+        <button style="padding:0 24px;height:44px;border-radius:22px;background:rgba(255,255,255,0.1);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,0.2);color:white;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;cursor:pointer;">Beenden</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════ LOGIN ═══════════════════════════════ -->
+<div id="page-login" class="page login-wrap">
+  <div class="glass login-card">
+    <div class="login-logo">
+      <h1>AR Gallery</h1>
+      <p>Admin-Zugang</p>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div>
+        <label class="input-label">Passwort</label>
+        <input class="input-field" type="password" placeholder="••••••••" />
+      </div>
+      <button class="btn btn-primary" style="width:100%;padding:14px;margin-top:8px">Anmelden</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  function showPage(name) {
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'))
+    document.querySelectorAll('.proto-tab').forEach(t => t.classList.remove('active'))
+    document.getElementById('page-' + name).classList.add('active')
+    event.target.classList.add('active')
+  }
+</script>
+</body>
+</html>

@@ -5,9 +5,9 @@ import { getMarkers, toggleMarker, deleteMarker, updateMarkerTitle } from '../li
 function StatCard({ label, value, sub }) {
   return (
     <div className="card">
-      <p className="text-gallery-muted text-sm">{label}</p>
-      <p className="text-3xl font-semibold text-gallery-text mt-1">{value}</p>
-      {sub && <p className="text-xs text-gallery-muted mt-1">{sub}</p>}
+      <p style={{ fontSize: 10, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.6)' }}>{label}</p>
+      <p style={{ fontSize: 40, fontWeight: 300, lineHeight: 1, marginTop: 8 }}>{value}</p>
+      {sub && <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', marginTop: 6, letterSpacing: '0.04em' }}>{sub}</p>}
     </div>
   )
 }
@@ -16,6 +16,7 @@ function MarkerRow({ marker, onToggle, onDelete, onRename }) {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState(marker.title)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [hovered, setHovered] = useState(false)
 
   async function handleRename() {
     if (title.trim() && title !== marker.title) {
@@ -25,17 +26,26 @@ function MarkerRow({ marker, onToggle, onDelete, onRename }) {
   }
 
   return (
-    <div className="flex items-center gap-4 p-4 rounded-xl border border-gallery-border bg-gallery-surface hover:border-gallery-accent/40 transition-colors group">
+    <div
+      className="card"
+      style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 20 }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
       {/* Thumbnail */}
-      <div className="w-16 h-12 rounded-lg overflow-hidden bg-gallery-bg flex-shrink-0">
-        <img src={marker.image_url} alt={marker.title} className="w-full h-full object-cover" />
+      <div style={{
+        width: 56, height: 42, borderRadius: 8, overflow: 'hidden', flexShrink: 0,
+        border: '1px solid rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.06)',
+      }}>
+        <img src={marker.image_url} alt={marker.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       </div>
 
       {/* Title */}
-      <div className="flex-1 min-w-0">
+      <div style={{ flex: 1, minWidth: 0 }}>
         {editing ? (
           <input
-            className="input text-sm py-1"
+            className="input"
+            style={{ padding: '6px 10px', fontSize: 13 }}
             value={title}
             onChange={e => setTitle(e.target.value)}
             onBlur={handleRename}
@@ -45,53 +55,56 @@ function MarkerRow({ marker, onToggle, onDelete, onRename }) {
         ) : (
           <button
             onClick={() => setEditing(true)}
-            className="text-sm font-medium text-gallery-text truncate hover:text-gallery-accent transition-colors text-left w-full"
+            style={{
+              fontSize: 13, fontWeight: 500, letterSpacing: '0.04em', color: '#fff',
+              background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left',
+              fontFamily: 'inherit', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              display: 'block', width: '100%', padding: 0,
+            }}
           >
             {marker.title}
           </button>
         )}
-        <p className="text-xs text-gallery-muted mt-0.5">
-          {new Date(marker.created_at).toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' })}
+        <p style={{ fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.45)', marginTop: 4 }}>
+          {marker.media_type === 'gif' ? 'GIF' : 'Video (MP4)'} · {new Date(marker.created_at).toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' })}
         </p>
       </div>
 
-      {/* Status */}
-      <div className="flex items-center gap-2">
-        <span className={`status-dot ${marker.active ? 'bg-green-400' : 'bg-gallery-muted'}`} />
-        <span className="text-xs text-gallery-muted">{marker.active ? 'Aktiv' : 'Inaktiv'}</span>
+      {/* Status badge */}
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 6,
+        padding: '5px 12px', borderRadius: 100,
+        fontSize: 10, letterSpacing: '0.10em', textTransform: 'uppercase',
+        flexShrink: 0,
+        ...(marker.active
+          ? { background: 'rgba(100,255,150,0.12)', border: '1px solid rgba(100,255,150,0.3)', color: '#7dffa0' }
+          : { background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.18)', color: 'rgba(255,255,255,0.5)' }
+        )
+      }}>
+        <span style={{ width: 5, height: 5, borderRadius: '50%', background: marker.active ? '#7dffa0' : 'rgba(255,255,255,0.35)' }} />
+        {marker.active ? 'Aktiv' : 'Inaktiv'}
       </div>
 
       {/* Actions */}
-      <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-        <button
-          onClick={() => onToggle(marker.id, !marker.active)}
-          className="text-xs px-3 py-1.5 rounded-lg border border-gallery-border text-gallery-muted hover:text-gallery-text hover:border-gallery-accent/50 transition-colors"
-        >
+      <div style={{
+        display: 'flex', gap: 8, flexShrink: 0,
+        opacity: hovered ? 1 : 0, transition: 'opacity 0.2s',
+      }}>
+        <button className="btn-secondary" style={{ padding: '7px 14px', fontSize: 10 }}
+          onClick={() => onToggle(marker.id, !marker.active)}>
           {marker.active ? 'Deaktivieren' : 'Aktivieren'}
         </button>
 
         {confirmDelete ? (
-          <div className="flex gap-1.5">
-            <button
-              onClick={() => onDelete(marker)}
-              className="text-xs px-3 py-1.5 rounded-lg bg-red-900/40 text-red-400 hover:bg-red-900/60 transition-colors"
-            >
-              Bestätigen
-            </button>
-            <button
-              onClick={() => setConfirmDelete(false)}
-              className="text-xs px-3 py-1.5 rounded-lg border border-gallery-border text-gallery-muted hover:text-gallery-text transition-colors"
-            >
-              Abbrechen
-            </button>
-          </div>
+          <>
+            <button className="btn-danger" style={{ padding: '7px 14px', fontSize: 10 }}
+              onClick={() => onDelete(marker)}>Bestätigen</button>
+            <button className="btn-secondary" style={{ padding: '7px 14px', fontSize: 10 }}
+              onClick={() => setConfirmDelete(false)}>Abbrechen</button>
+          </>
         ) : (
-          <button
-            onClick={() => setConfirmDelete(true)}
-            className="text-xs px-3 py-1.5 rounded-lg border border-red-900/40 text-red-400 hover:border-red-900/70 transition-colors"
-          >
-            Löschen
-          </button>
+          <button className="btn-danger" style={{ padding: '7px 14px', fontSize: 10 }}
+            onClick={() => setConfirmDelete(true)}>Löschen</button>
         )}
       </div>
     </div>
@@ -137,50 +150,56 @@ export default function Dashboard() {
   return (
     <div className="p-8 max-w-5xl mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex items-center justify-between mb-10">
         <div>
-          <h1 className="text-2xl font-semibold text-gallery-text">Dashboard</h1>
-          <p className="text-gallery-muted text-sm mt-1">Verwalte deine AR-Marker</p>
+          <h1 style={{ fontSize: 26, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Dashboard</h1>
+          <p style={{ fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)', marginTop: 6 }}>
+            Verwalte deine AR-Marker
+          </p>
         </div>
-        <Link to="/admin/upload" className="btn-primary flex items-center gap-2">
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-          </svg>
-          Neuer Marker
+        <Link to="/admin/upload" className="btn-primary">
+          + Neuer Marker
         </Link>
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-3 gap-4 mb-8">
-        <StatCard label="Gesamt" value={markers.length} sub={`Max. 15 Marker`} />
+      <div className="grid grid-cols-3 gap-4 mb-10">
+        <StatCard label="Gesamt" value={markers.length} sub="Max. 15 Marker" />
         <StatCard label="Aktiv" value={active} sub="Im AR-Viewer geladen" />
         <StatCard label="Inaktiv" value={markers.length - active} sub="Ausgeblendet" />
       </div>
 
-      {/* Marker List */}
+      {/* Marker list */}
+      <p style={{ fontSize: 10, letterSpacing: '0.16em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)', marginBottom: 16 }}>
+        Alle Marker
+      </p>
       <div className="space-y-3">
         {loading && (
-          <div className="text-center py-16 text-gallery-muted">
-            <div className="w-8 h-8 border-2 border-gallery-border border-t-gallery-accent rounded-full animate-spin mx-auto mb-3" />
+          <div style={{ textAlign: 'center', padding: '64px 0', color: 'rgba(255,255,255,0.4)' }}>
+            <div style={{
+              width: 32, height: 32, border: '2px solid rgba(255,255,255,0.15)',
+              borderTopColor: '#fff', borderRadius: '50%',
+              animation: 'spin 1s linear infinite', margin: '0 auto 12px',
+            }} />
             Lade Marker...
           </div>
         )}
 
         {error && (
-          <div className="card border-red-900/50 text-red-400 text-sm">
-            Fehler: {error} — Ist Supabase korrekt konfiguriert?
+          <div className="card" style={{ borderColor: 'rgba(255,60,60,0.3)', color: '#ff9090', fontSize: 13 }}>
+            Fehler: {error}
           </div>
         )}
 
         {!loading && !error && markers.length === 0 && (
-          <div className="text-center py-16 text-gallery-muted">
-            <svg className="w-12 h-12 mx-auto mb-4 opacity-30" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <div style={{ textAlign: 'center', padding: '64px 0', color: 'rgba(255,255,255,0.4)' }}>
+            <svg style={{ width: 48, height: 48, margin: '0 auto 16px', opacity: 0.25 }} fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1}
                 d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
-            <p className="font-medium text-gallery-text mb-1">Noch keine Marker</p>
-            <p className="text-sm">Lade dein erstes Bild + Video hoch.</p>
-            <Link to="/admin/upload" className="btn-primary inline-flex mt-4">Jetzt hochladen</Link>
+            <p style={{ fontWeight: 500, color: '#fff', marginBottom: 4 }}>Noch keine Marker</p>
+            <p style={{ fontSize: 13 }}>Lade dein erstes Bild + Video hoch.</p>
+            <Link to="/admin/upload" className="btn-primary" style={{ display: 'inline-flex', marginTop: 20 }}>Jetzt hochladen</Link>
           </div>
         )}
 
@@ -194,6 +213,8 @@ export default function Dashboard() {
           />
         ))}
       </div>
+
+      <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
     </div>
   )
 }

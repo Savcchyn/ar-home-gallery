@@ -5,16 +5,20 @@ export default {
     extend: {
       colors: {
         gallery: {
-          bg: '#0a0a0a',
-          surface: '#141414',
-          border: '#2a2a2a',
-          accent: '#c8a97e',
-          text: '#e8e0d5',
-          muted: '#6b6460',
+          bg:      '#2300FB',
+          surface: '#1b00d0',
+          border:  '#ffffff38',
+          accent:  '#ffffff',
+          text:    '#ffffff',
+          muted:   '#ffffff99',
         },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
+        sans: ['Futura', 'Century Gothic', 'Trebuchet MS', 'system-ui', 'sans-serif'],
+      },
+      borderRadius: {
+        xl:  '14px',
+        '2xl': '20px',
       },
     },
   },
