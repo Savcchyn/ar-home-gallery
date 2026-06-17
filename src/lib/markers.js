@@ -79,3 +79,28 @@ export async function updateMarkerTitle(id, title) {
     .eq('id', id)
   if (error) throw error
 }
+
+// Replace video/GIF for an existing marker
+export async function replaceMarkerVideo(marker, newVideoFile) {
+  const isGif = newVideoFile.type === 'image/gif' || newVideoFile.name.endsWith('.gif')
+  const videoExt = isGif ? 'gif' : (newVideoFile.name.endsWith('.mp4') ? 'mp4' : 'webm')
+  const videoPath = `${marker.id}/video.${videoExt}`
+
+  // Delete old video file
+  await deleteFile(BUCKETS.VIDEOS, marker.video_path)
+
+  // Upload new
+  await uploadFile(BUCKETS.VIDEOS, videoPath, newVideoFile)
+  const videoUrl = getPublicUrl(BUCKETS.VIDEOS, videoPath)
+
+  const { error } = await supabase
+    .from('markers')
+    .update({
+      video_url: videoUrl,
+      video_path: videoPath,
+      media_type: isGif ? 'gif' : 'video',
+    })
+    .eq('id', marker.id)
+  if (error) throw error
+  return videoUrl
+}

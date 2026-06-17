@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>AR Home Gallery</title>
+  <title>SVN AR Gallery</title>
   <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/omggif@1.0.10/omggif.js"></script>
@@ -39,23 +39,41 @@
       background-image:
         radial-gradient(ellipse 80% 60% at 20% 10%, rgba(120,80,255,0.4) 0%, transparent 60%),
         radial-gradient(ellipse 60% 70% at 80% 90%, rgba(0,0,180,0.45) 0%, transparent 60%);
+      overflow: hidden;
     }
     #ui.hidden { display: none; }
-    .spinner {
-      width: 44px; height: 44px;
-      border: 2px solid rgba(255,255,255,0.2); border-top-color: #fff;
-      border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px;
-    }
-    @keyframes spin { to { transform: rotate(360deg) } }
-    #ui p { color: #fff; font-size: 18px; letter-spacing: 0.10em; text-transform: uppercase; font-weight: 500; }
-    #ui small { color: rgba(255,255,255,0.55); font-size: 11px; margin-top: 10px; text-align: center; max-width: 260px; line-height: 1.6; letter-spacing: 0.04em; }
+
+    /* Logo */
+    #ui-logo { width: 52px; height: 52px; margin-bottom: 20px; opacity: 0.95; }
+
+    /* Headline + sub */
+    #ui p { color: #fff; font-size: 18px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 500; position: relative; z-index: 2; }
+    #ui small { color: rgba(255,255,255,0.55); font-size: 11px; margin-top: 10px; text-align: center; max-width: 260px; line-height: 1.6; letter-spacing: 0.04em; position: relative; z-index: 2; }
+
+    /* CTA button */
     #start-btn {
       background: #fff; color: #2300FB; border: none; border-radius: 14px;
-      padding: 16px 48px; font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase;
-      cursor: pointer; margin-top: 28px; display: none;
+      padding: 16px 32px; font-size: 11px; font-weight: 500; letter-spacing: 0.10em; text-transform: uppercase;
+      cursor: pointer; margin-top: 28px; display: none; position: relative; z-index: 2;
       font-family: 'Futura', 'Century Gothic', 'Trebuchet MS', system-ui, sans-serif;
+      max-width: 280px; text-align: center; line-height: 1.5;
     }
-    #error-msg { color: #ff9090; font-size: 12px; text-align: center; max-width: 280px; margin-top: 12px; display: none; letter-spacing: 0.04em; }
+    #error-msg { color: #ff9090; font-size: 12px; text-align: center; max-width: 280px; margin-top: 12px; display: none; letter-spacing: 0.04em; position: relative; z-index: 2; }
+
+    /* ── Loading animation canvas ── */
+    #loading-canvas {
+      position: absolute; inset: 0; z-index: 1;
+      display: none;
+    }
+    #loading-canvas.active { display: block; }
+
+    /* Loading state wrapper */
+    #ui-loading {
+      position: absolute; inset: 0; z-index: 2;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      pointer-events: none;
+    }
+    #ui-loading.active { display: flex; }
 
     /* ── Scan hint ── */
     #hint {
@@ -118,10 +136,20 @@
 <body>
 
 <div id="ui">
-  <div class="spinner" id="spinner"></div>
-  <p id="status-text">Lädt...</p>
+  <!-- Abstract loading animation (fullscreen canvas) -->
+  <canvas id="loading-canvas"></canvas>
+
+  <!-- Loading overlay text -->
+  <div id="ui-loading">
+    <img src="/icon-white.png" style="width:44px;height:44px;opacity:0.7;margin-bottom:16px;" />
+    <p style="font-size:13px;letter-spacing:0.14em;color:rgba(255,255,255,0.6);">LÄDT…</p>
+  </div>
+
+  <!-- Ready state -->
+  <img id="ui-logo" src="/icon-white.png" alt="SVN AR Gallery" />
+  <p id="status-text">SVN AR Gallery</p>
   <small id="status-sub"></small>
-  <button id="start-btn">Kamera starten</button>
+  <button id="start-btn">Halte die Kamera über den Image Marker</button>
   <div id="error-msg"></div>
 </div>
 
@@ -187,10 +215,127 @@ function setStatus(marker, state) {
 }
 
 function showError(msg) {
-  spinner.style.display = 'none'
+  stopLoadingAnimation()
+  document.getElementById('ui-logo').style.display = 'block'
+  statusText.style.display = 'block'
   statusText.textContent = 'Fehler'
   errorMsg.textContent = msg; errorMsg.style.display = 'block'
 }
+
+/* ── Abstract loading animation ── */
+let _animFrame = null
+let _animProgress = 0
+let _animTarget = 0
+
+function startLoadingAnimation(markerCount) {
+  const canvas = document.getElementById('loading-canvas')
+  const uiLoading = document.getElementById('ui-loading')
+  canvas.classList.add('active')
+  uiLoading.classList.add('active')
+
+  canvas.width  = window.innerWidth
+  canvas.height = window.innerHeight
+  const ctx = canvas.getContext('2d')
+
+  // Shapes: mix of rectangles (outline) and blob circles, each with own motion params
+  const shapes = [
+    // large slow rects
+    { type:'rect', x:.5, y:.5, w:180, h:180, rot:0,   drot:.003,  dx:.0003, dy:.0005,  alpha:.18, scale:1,   dscale:.0004 },
+    { type:'rect', x:.3, y:.3, w:120, h:120, rot:.8,  drot:-.004, dx:-.0004,dy:.0003,  alpha:.14, scale:.85, dscale:.0003 },
+    { type:'rect', x:.7, y:.7, w:90,  h:90,  rot:.3,  drot:.006,  dx:.0005, dy:-.0004, alpha:.20, scale:1.1, dscale:.0005 },
+    { type:'rect', x:.2, y:.7, w:60,  h:60,  rot:1.2, drot:-.008, dx:.0006, dy:.0006,  alpha:.12, scale:.7,  dscale:.0006 },
+    { type:'rect', x:.8, y:.2, w:140, h:80,  rot:.5,  drot:.005,  dx:-.0005,dy:-.0003, alpha:.10, scale:1.2, dscale:.0004 },
+    { type:'rect', x:.55,y:.2, w:40,  h:40,  rot:.1,  drot:-.012, dx:.0008, dy:.0005,  alpha:.22, scale:.6,  dscale:.0007 },
+    // blob circles
+    { type:'blob', x:.15, y:.5,  r:90,  drot:.002,  dx:.0004, dy:-.0004, alpha:.08 },
+    { type:'blob', x:.85, y:.45, r:120, drot:-.003, dx:-.0003,dy:.0005,  alpha:.06 },
+    { type:'blob', x:.5,  y:.85, r:70,  drot:.004,  dx:.0005, dy:-.0006, alpha:.10 },
+    { type:'blob', x:.4,  y:.15, r:50,  drot:-.005, dx:-.0006,dy:.0004,  alpha:.09 },
+  ]
+
+  let t = 0
+  _animProgress = 0
+
+  function draw() {
+    canvas.width = window.innerWidth
+    canvas.height = window.innerHeight
+    const W = canvas.width, H = canvas.height
+    ctx.clearRect(0, 0, W, H)
+
+    // Progress glow pulse
+    const glow = 0.04 + _animProgress * 0.10
+    const grad = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W,H)*.6)
+    grad.addColorStop(0, `rgba(180,140,255,${glow})`)
+    grad.addColorStop(1, 'transparent')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, W, H)
+
+    shapes.forEach((s, i) => {
+      const phase = t * .6 + i * 1.1
+      const ox = Math.sin(phase * s.drot * 300 + i) * 0.06
+      const oy = Math.cos(phase * s.drot * 200 + i * .7) * 0.06
+      const cx = (s.x + ox) * W
+      const cy = (s.y + oy) * H
+      const rot = t * s.drot + (s.rot || 0)
+
+      // brightness ramps up as progress increases
+      const brightness = 0.5 + _animProgress * 0.5
+      const alpha = s.alpha * brightness
+
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.rotate(rot)
+      ctx.globalAlpha = alpha
+
+      if (s.type === 'rect') {
+        const sc = (s.scale || 1) + Math.sin(t * (s.dscale || .0005) * 400 + i) * 0.15
+        const w = s.w * sc, h = s.h * sc
+        ctx.strokeStyle = '#ffffff'
+        ctx.lineWidth = 1.5
+        ctx.strokeRect(-w/2, -h/2, w, h)
+      } else {
+        // blob: layered slightly offset circles
+        const r = s.r + Math.sin(t * .8 + i) * s.r * .12
+        const blobGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
+        blobGrad.addColorStop(0, 'rgba(255,255,255,0.18)')
+        blobGrad.addColorStop(1, 'rgba(255,255,255,0)')
+        ctx.fillStyle = blobGrad
+        ctx.beginPath()
+        ctx.arc(0, 0, r, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.restore()
+    })
+
+    // Thin progress line at bottom
+    if (_animProgress > 0) {
+      ctx.save()
+      ctx.globalAlpha = 0.5
+      const barW = W * _animProgress
+      const grad2 = ctx.createLinearGradient(0, 0, barW, 0)
+      grad2.addColorStop(0, 'rgba(255,255,255,0)')
+      grad2.addColorStop(0.5, 'rgba(255,255,255,0.8)')
+      grad2.addColorStop(1, 'rgba(255,255,255,0)')
+      ctx.fillStyle = grad2
+      ctx.fillRect(0, H - 2, barW, 2)
+      ctx.restore()
+    }
+
+    t += 0.016
+    _animFrame = requestAnimationFrame(draw)
+  }
+  draw()
+}
+
+function stopLoadingAnimation() {
+  if (_animFrame) { cancelAnimationFrame(_animFrame); _animFrame = null }
+  const canvas = document.getElementById('loading-canvas')
+  const uiLoading = document.getElementById('ui-loading')
+  canvas.classList.remove('active')
+  uiLoading.classList.remove('active')
+}
+
+function setAnimProgress(p) { _animProgress = p }
 
 async function fetchMarkers() {
   const res = await fetch(
@@ -226,9 +371,8 @@ async function compileMindFile(markers) {
   const compiler = new Compiler()
   statusText.textContent = 'AR-Targets werden kompiliert...'
   await compiler.compileImageTargets(images, (progress) => {
-    const pct = Math.round(progress * 100)
-    statusText.textContent = `Kompiliere: ${pct}%`
-    log(`Kompiliere: ${pct}%`)
+    setAnimProgress(progress)
+    log(`Kompiliere: ${Math.round(progress * 100)}%`)
   })
   const buffer = await compiler.exportData()
   const blob = new Blob([buffer])
@@ -239,27 +383,45 @@ async function compileMindFile(markers) {
 
 async function init() {
   if (!SUPABASE_URL || !SUPABASE_KEY) { showError('Konfiguration fehlt.'); return }
+  // Hide ready-state elements during initial load
+  document.getElementById('ui-logo').style.display = 'none'
+  statusText.style.display = 'none'
+  statusSub.style.display = 'none'
+  startLoadingAnimation(1)
   statusText.textContent = 'Marker werden geladen...'
   let markers
   try { markers = await fetchMarkers() }
-  catch(e) { showError('Verbindung fehlgeschlagen: ' + e.message); return }
+  catch(e) { stopLoadingAnimation(); showError('Verbindung fehlgeschlagen: ' + e.message); return }
   if (!markers.length) { showError('Keine aktiven Marker gefunden.'); return }
   log(`${markers.length} Marker geladen`)
   markers.forEach((m,i) => log(`[${i}] ${m.media_type} ${m.title}`))
 
-  spinner.style.display = 'none'
-  statusText.textContent = 'AR Home Gallery'
-  statusSub.textContent = `${markers.length} Bild${markers.length !== 1 ? 'er' : ''} verfügbar · Halte die Kamera auf ein Bild an der Wand`
+  // Stop initial loading animation, show ready state
+  stopLoadingAnimation()
+  document.getElementById('ui-logo').style.display = 'block'
+  statusText.style.display = 'block'
+  statusSub.style.display = 'block'
+  statusText.textContent = 'SVN AR Gallery'
+  statusSub.textContent = `${markers.length} Bild${markers.length !== 1 ? 'er' : ''} verfügbar`
   startBtn.style.display = 'block'
+
   startBtn.onclick = async () => {
     startBtn.style.display = 'none'
-    spinner.style.display = 'block'
+    document.getElementById('ui-logo').style.display = 'none'
+    statusText.style.display = 'none'
+    statusSub.style.display = 'none'
+
+    // Start abstract loading animation
+    startLoadingAnimation(markers.length)
+
     try {
       const mindUrl = await compileMindFile(markers)
+      stopLoadingAnimation()
       ui.classList.add('hidden')
       buildScene(markers, mindUrl)
     } catch(e) {
-      showError('Kompilierung fehlgeschlagen: ' + e.message)
+      stopLoadingAnimation()
+      showError('Fehler: ' + e.message)
       log('compile error: ' + e.message)
     }
   }
