@@ -4,10 +4,10 @@ import { getMarkers, toggleMarker, deleteMarker, updateMarkerTitle, replaceMarke
 
 function StatCard({ label, value, sub }) {
   return (
-    <div className="card">
-      <p style={{ fontSize: 10, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.6)' }}>{label}</p>
-      <p style={{ fontSize: 40, fontWeight: 300, lineHeight: 1, marginTop: 8 }}>{value}</p>
-      {sub && <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', marginTop: 6, letterSpacing: '0.04em' }}>{sub}</p>}
+    <div className="card" style={{ padding: 'clamp(12px, 3vw, 24px)' }}>
+      <p style={{ fontSize: 9, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.6)' }}>{label}</p>
+      <p style={{ fontSize: 'clamp(22px, 5vw, 40px)', fontWeight: 300, lineHeight: 1, marginTop: 6 }}>{value}</p>
+      {sub && <p className="hidden sm:block" style={{ fontSize: 10, color: 'rgba(255,255,255,0.45)', marginTop: 4, letterSpacing: '0.04em' }}>{sub}</p>}
     </div>
   )
 }
@@ -180,27 +180,27 @@ export default function Dashboard() {
   const active = markers.filter(m => m.active).length
 
   return (
-    <div className="p-8 max-w-6xl mx-auto">
+    <div style={{ padding: 'clamp(16px, 4vw, 32px)', maxWidth: '72rem', margin: '0 auto' }}>
       {/* Header */}
-      <div className="flex items-center justify-between mb-10">
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 'clamp(20px, 4vw, 40px)', flexWrap: 'wrap' }}>
         <div>
-          <h1 style={{ fontSize: 26, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Dashboard</h1>
+          <h1 style={{ fontSize: 'clamp(18px, 4vw, 26px)', fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Dashboard</h1>
           <p style={{ fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)', marginTop: 6 }}>
             Verwalte deine AR-Marker
           </p>
         </div>
-        <Link to="/admin/upload" className="btn-primary">+ Neuer Marker</Link>
+        <Link to="/admin/upload" className="btn-primary" style={{ flexShrink: 0 }}>+ Neuer Marker</Link>
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-3 gap-4 mb-12">
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'clamp(8px, 2vw, 16px)', marginBottom: 'clamp(24px, 5vw, 48px)' }}>
         <StatCard label="Gesamt" value={markers.length} sub="Max. 15 Marker" />
         <StatCard label="Aktiv" value={active} sub="Im AR-Viewer geladen" />
         <StatCard label="Inaktiv" value={markers.length - active} sub="Ausgeblendet" />
       </div>
 
       {/* Marker Grid */}
-      <p style={{ fontSize: 10, letterSpacing: '0.16em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)', marginBottom: 16 }}>
+      <p style={{ fontSize: 10, letterSpacing: '0.16em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)', marginBottom: 12 }}>
         Alle Marker
       </p>
 
@@ -224,7 +224,7 @@ export default function Dashboard() {
       )}
 
       {!loading && markers.length > 0 && (
-        <div className="grid grid-cols-2 gap-5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', gap: 'clamp(12px, 3vw, 20px)' }}>
           {markers.map(marker => (
             <MarkerCard
               key={marker.id}

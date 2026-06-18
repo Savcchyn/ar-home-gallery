@@ -70,7 +70,8 @@
     /* Loading state wrapper */
     #ui-loading {
       position: absolute; inset: 0; z-index: 2;
-      display: none; flex-direction: column; align-items: center; justify-content: center;
+      display: none; flex-direction: column; align-items: center;
+      justify-content: flex-end; padding-bottom: 20%;
       pointer-events: none;
     }
     #ui-loading.active { display: flex; }
@@ -141,8 +142,7 @@
 
   <!-- Loading overlay text -->
   <div id="ui-loading">
-    <img src="/icon-white.png" style="width:44px;height:44px;opacity:0.7;margin-bottom:16px;" />
-    <p style="font-size:13px;letter-spacing:0.14em;color:rgba(255,255,255,0.6);">LÄDT…</p>
+    <p style="font-size:10px;letter-spacing:0.22em;color:rgba(255,255,255,0.45);text-transform:uppercase;">LÄDT…</p>
   </div>
 
   <!-- Ready state -->
@@ -222,10 +222,9 @@ function showError(msg) {
   errorMsg.textContent = msg; errorMsg.style.display = 'block'
 }
 
-/* ── Abstract loading animation ── */
+/* ── Pixel-cube loading animation ── */
 let _animFrame = null
 let _animProgress = 0
-let _animTarget = 0
 
 function startLoadingAnimation(markerCount) {
   const canvas = document.getElementById('loading-canvas')
@@ -233,91 +232,141 @@ function startLoadingAnimation(markerCount) {
   canvas.classList.add('active')
   uiLoading.classList.add('active')
 
-  canvas.width  = window.innerWidth
-  canvas.height = window.innerHeight
   const ctx = canvas.getContext('2d')
-
-  // Shapes: mix of rectangles (outline) and blob circles, each with own motion params
-  const shapes = [
-    // large slow rects
-    { type:'rect', x:.5, y:.5, w:180, h:180, rot:0,   drot:.003,  dx:.0003, dy:.0005,  alpha:.18, scale:1,   dscale:.0004 },
-    { type:'rect', x:.3, y:.3, w:120, h:120, rot:.8,  drot:-.004, dx:-.0004,dy:.0003,  alpha:.14, scale:.85, dscale:.0003 },
-    { type:'rect', x:.7, y:.7, w:90,  h:90,  rot:.3,  drot:.006,  dx:.0005, dy:-.0004, alpha:.20, scale:1.1, dscale:.0005 },
-    { type:'rect', x:.2, y:.7, w:60,  h:60,  rot:1.2, drot:-.008, dx:.0006, dy:.0006,  alpha:.12, scale:.7,  dscale:.0006 },
-    { type:'rect', x:.8, y:.2, w:140, h:80,  rot:.5,  drot:.005,  dx:-.0005,dy:-.0003, alpha:.10, scale:1.2, dscale:.0004 },
-    { type:'rect', x:.55,y:.2, w:40,  h:40,  rot:.1,  drot:-.012, dx:.0008, dy:.0005,  alpha:.22, scale:.6,  dscale:.0007 },
-    // blob circles
-    { type:'blob', x:.15, y:.5,  r:90,  drot:.002,  dx:.0004, dy:-.0004, alpha:.08 },
-    { type:'blob', x:.85, y:.45, r:120, drot:-.003, dx:-.0003,dy:.0005,  alpha:.06 },
-    { type:'blob', x:.5,  y:.85, r:70,  drot:.004,  dx:.0005, dy:-.0006, alpha:.10 },
-    { type:'blob', x:.4,  y:.15, r:50,  drot:-.005, dx:-.0006,dy:.0004,  alpha:.09 },
-  ]
-
   let t = 0
   _animProgress = 0
 
+  // ── Rotation helpers ──────────────────────────────────────
+  function rotY(x, y, z, a) {
+    const c = Math.cos(a), s = Math.sin(a)
+    return [x*c + z*s, y, -x*s + z*c]
+  }
+  function rotX(x, y, z, a) {
+    const c = Math.cos(a), s = Math.sin(a)
+    return [x, y*c - z*s, y*s + z*c]
+  }
+  function transform(x, y, z, SIZE, W, H, RX, RY) {
+    let [x1,y1,z1] = rotY(x, y, z, RY)
+    let [x2,y2,z2] = rotX(x1, y1, z1, RX)
+    const d = SIZE * 4.5
+    const sc = d / (d + z2)
+    return { sx: Math.round(W/2 + x2*sc), sy: Math.round(H/2 + y2*sc), rz: z2 }
+  }
+
+  // ── Face definitions ─────────────────────────────────────
+  // [A, B, C, D] = quad vertices in order; n = outward normal
+  const FACE_DEFS = [
+    { vi:[4,5,6,7], n:[0, 0, 1] },   // front  (z+)
+    { vi:[1,0,3,2], n:[0, 0,-1] },   // back   (z-)
+    { vi:[5,1,2,6], n:[1, 0, 0] },   // right  (x+)
+    { vi:[0,4,7,3], n:[-1, 0, 0] },  // left   (x-)
+    { vi:[4,0,1,5], n:[0,-1, 0] },   // top    (y-, screen-up)
+    { vi:[7,6,2,3], n:[0, 1, 0] },   // bottom (y+, screen-down)
+  ]
+
+  function drawGrid(ctx, pts, gridDivs, colorStr) {
+    const [A,B,C,D] = pts
+    ctx.beginPath()
+    for (let i = 0; i <= gridDivs; i++) {
+      const u = i / gridDivs
+      // Lines A→B side to D→C side
+      ctx.moveTo(A.sx + (B.sx-A.sx)*u, A.sy + (B.sy-A.sy)*u)
+      ctx.lineTo(D.sx + (C.sx-D.sx)*u, D.sy + (C.sy-D.sy)*u)
+      // Lines A→D side to B→C side
+      ctx.moveTo(A.sx + (D.sx-A.sx)*u, A.sy + (D.sy-A.sy)*u)
+      ctx.lineTo(B.sx + (C.sx-B.sx)*u, B.sy + (C.sy-B.sy)*u)
+    }
+    ctx.strokeStyle = colorStr
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
+
   function draw() {
-    canvas.width = window.innerWidth
+    canvas.width  = window.innerWidth
     canvas.height = window.innerHeight
     const W = canvas.width, H = canvas.height
     ctx.clearRect(0, 0, W, H)
+    ctx.imageSmoothingEnabled = false
 
-    // Progress glow pulse
-    const glow = 0.04 + _animProgress * 0.10
-    const grad = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W,H)*.6)
-    grad.addColorStop(0, `rgba(180,140,255,${glow})`)
-    grad.addColorStop(1, 'transparent')
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, W, H)
+    const brightness = 0.3 + _animProgress * 0.7
+    const SIZE = Math.min(W, H) * 0.19
+    const RY = t * 0.55        // slow Y-spin
+    const RX = 0.52            // fixed downward tilt
 
-    shapes.forEach((s, i) => {
-      const phase = t * .6 + i * 1.1
-      const ox = Math.sin(phase * s.drot * 300 + i) * 0.06
-      const oy = Math.cos(phase * s.drot * 200 + i * .7) * 0.06
-      const cx = (s.x + ox) * W
-      const cy = (s.y + oy) * H
-      const rot = t * s.drot + (s.rot || 0)
+    // Pre-compute rotation coefficients
+    const cY = Math.cos(RY), sY = Math.sin(RY)
+    const cX = Math.cos(RX), sX = Math.sin(RX)
+    const S = SIZE
 
-      // brightness ramps up as progress increases
-      const brightness = 0.5 + _animProgress * 0.5
-      const alpha = s.alpha * brightness
+    // 8 vertices of unit cube
+    const raw = [
+      [-S,-S,-S],[ S,-S,-S],[ S, S,-S],[-S, S,-S],
+      [-S,-S, S],[ S,-S, S],[ S, S, S],[-S, S, S],
+    ]
+    const V = raw.map(([x,y,z]) => transform(x,y,z, SIZE,W,H, RX,RY))
 
-      ctx.save()
-      ctx.translate(cx, cy)
-      ctx.rotate(rot)
-      ctx.globalAlpha = alpha
-
-      if (s.type === 'rect') {
-        const sc = (s.scale || 1) + Math.sin(t * (s.dscale || .0005) * 400 + i) * 0.15
-        const w = s.w * sc, h = s.h * sc
-        ctx.strokeStyle = '#ffffff'
-        ctx.lineWidth = 1.5
-        ctx.strokeRect(-w/2, -h/2, w, h)
-      } else {
-        // blob: layered slightly offset circles
-        const r = s.r + Math.sin(t * .8 + i) * s.r * .12
-        const blobGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
-        blobGrad.addColorStop(0, 'rgba(255,255,255,0.18)')
-        blobGrad.addColorStop(1, 'rgba(255,255,255,0)')
-        ctx.fillStyle = blobGrad
-        ctx.beginPath()
-        ctx.arc(0, 0, r, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      ctx.restore()
+    // Classify + sort faces
+    const faces = FACE_DEFS.map(face => {
+      const [nx,ny,nz] = face.n
+      // Transform normal with same rotations
+      const nx1 = nx*cY + nz*sY,  nz1 = -nx*sY + nz*cY
+      const ny2 = ny*cX - nz1*sX, nz2 =  ny*sX + nz1*cX
+      const visible = nz2 < 0  // faces camera (camera in -z direction)
+      // Lambert shading: front-light + top-light
+      const light = Math.max(0, -nz2*0.55 + (-ny2)*0.35 + nx1*0.1)
+      const pts   = face.vi.map(i => V[i])
+      const avgZ  = pts.reduce((s,p) => s+p.rz,0) / 4
+      return { visible, light, pts, avgZ }
     })
 
-    // Thin progress line at bottom
+    // Painter's: draw farthest (largest avgZ) first
+    faces.sort((a,b) => b.avgZ - a.avgZ)
+
+    faces.forEach(face => {
+      if (!face.visible) return
+      const [A,B,C,D] = face.pts
+      const b = brightness
+      const shade = face.light
+
+      // Face fill (subtle glass)
+      ctx.beginPath()
+      ctx.moveTo(A.sx,A.sy); ctx.lineTo(B.sx,B.sy)
+      ctx.lineTo(C.sx,C.sy); ctx.lineTo(D.sx,D.sy)
+      ctx.closePath()
+      ctx.fillStyle = `rgba(255,255,255,${((0.04 + shade*0.11)*b).toFixed(3)})`
+      ctx.fill()
+
+      // Pixel grid (4×4) — the "voxel" look
+      drawGrid(ctx, face.pts, 4, `rgba(255,255,255,${((0.07 + shade*0.07)*b).toFixed(3)})`)
+
+      // Bright outline edges
+      ctx.beginPath()
+      ctx.moveTo(A.sx,A.sy); ctx.lineTo(B.sx,B.sy)
+      ctx.lineTo(C.sx,C.sy); ctx.lineTo(D.sx,D.sy)
+      ctx.closePath()
+      ctx.strokeStyle = `rgba(255,255,255,${((0.45 + shade*0.40)*b).toFixed(3)})`
+      ctx.lineWidth = 2
+      ctx.stroke()
+    })
+
+    // Subtle center glow
+    const gr = ctx.createRadialGradient(W/2,H/2,0, W/2,H/2, SIZE*2.2)
+    gr.addColorStop(0, `rgba(180,150,255,${(0.03 + _animProgress*0.07).toFixed(3)})`)
+    gr.addColorStop(1, 'transparent')
+    ctx.fillStyle = gr
+    ctx.fillRect(0, 0, W, H)
+
+    // Progress bar at bottom
     if (_animProgress > 0) {
       ctx.save()
-      ctx.globalAlpha = 0.5
-      const barW = W * _animProgress
-      const grad2 = ctx.createLinearGradient(0, 0, barW, 0)
-      grad2.addColorStop(0, 'rgba(255,255,255,0)')
-      grad2.addColorStop(0.5, 'rgba(255,255,255,0.8)')
-      grad2.addColorStop(1, 'rgba(255,255,255,0)')
-      ctx.fillStyle = grad2
-      ctx.fillRect(0, H - 2, barW, 2)
+      ctx.globalAlpha = 0.55
+      const bW = W * _animProgress
+      const g = ctx.createLinearGradient(0,0,bW,0)
+      g.addColorStop(0,   'rgba(255,255,255,0)')
+      g.addColorStop(0.5, 'rgba(255,255,255,0.9)')
+      g.addColorStop(1,   'rgba(255,255,255,0)')
+      ctx.fillStyle = g
+      ctx.fillRect(0, H-2, bW, 2)
       ctx.restore()
     }
 

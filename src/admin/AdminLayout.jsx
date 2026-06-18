@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { logout } from '../lib/auth'
 
@@ -12,6 +13,7 @@ const navItems = [
       </svg>
     ),
     label: 'Dashboard',
+    mobileLabel: 'Dashboard',
   },
   {
     to: '/admin/upload',
@@ -22,6 +24,7 @@ const navItems = [
       </svg>
     ),
     label: 'Upload',
+    mobileLabel: 'Upload',
   },
   {
     to: '/admin/qr',
@@ -32,17 +35,110 @@ const navItems = [
       </svg>
     ),
     label: 'QR & Link',
+    mobileLabel: 'QR',
   },
 ]
 
 export default function AdminLayout({ children }) {
   const navigate = useNavigate()
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
+
+  useEffect(() => {
+    const handler = () => setIsMobile(window.innerWidth < 768)
+    window.addEventListener('resize', handler)
+    return () => window.removeEventListener('resize', handler)
+  }, [])
 
   function handleLogout() {
     logout()
     navigate('/admin/login')
   }
 
+  /* ── MOBILE LAYOUT ── */
+  if (isMobile) {
+    return (
+      <div style={{ minHeight: '100vh', paddingBottom: 'calc(64px + env(safe-area-inset-bottom))' }}>
+
+        {/* Mobile top bar */}
+        <div style={{
+          position: 'sticky', top: 0, zIndex: 50,
+          background: 'rgba(20,0,220,0.88)',
+          backdropFilter: 'blur(24px) saturate(180%)',
+          WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+          borderBottom: '1px solid rgba(255,255,255,0.14)',
+          padding: '14px 20px',
+          display: 'flex', alignItems: 'center', gap: 10,
+        }}>
+          <img src="/icon-white.png" alt="SVN AR Gallery"
+            style={{ width: 26, height: 26, objectFit: 'contain', opacity: 0.9 }} />
+          <span style={{
+            fontSize: 13, fontWeight: 500, letterSpacing: '0.08em',
+            textTransform: 'uppercase', color: '#fff',
+          }}>SVN AR Gallery</span>
+        </div>
+
+        {/* Page content */}
+        <main>{children}</main>
+
+        {/* Mobile bottom tab bar */}
+        <nav style={{
+          position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 50,
+          background: 'rgba(15,0,200,0.94)',
+          backdropFilter: 'blur(28px) saturate(180%)',
+          WebkitBackdropFilter: 'blur(28px) saturate(180%)',
+          borderTop: '1px solid rgba(255,255,255,0.14)',
+          display: 'flex', alignItems: 'stretch',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          height: 'calc(64px + env(safe-area-inset-bottom))',
+        }}>
+          {navItems.map(item => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              style={({ isActive }) => ({
+                flex: 1, display: 'flex', flexDirection: 'column',
+                alignItems: 'center', justifyContent: 'center', gap: 4,
+                fontSize: 8, fontWeight: 500, letterSpacing: '0.10em',
+                textTransform: 'uppercase', textDecoration: 'none',
+                color: isActive ? '#ffffff' : 'rgba(255,255,255,0.40)',
+                borderTop: isActive
+                  ? '2px solid rgba(255,255,255,0.75)'
+                  : '2px solid transparent',
+                paddingBottom: 4, transition: 'all 0.2s',
+              })}
+            >
+              {item.icon}
+              {item.mobileLabel}
+            </NavLink>
+          ))}
+
+          {/* Logout tab */}
+          <button
+            onClick={handleLogout}
+            style={{
+              flex: 1, display: 'flex', flexDirection: 'column',
+              alignItems: 'center', justifyContent: 'center', gap: 4,
+              fontSize: 8, fontWeight: 500, letterSpacing: '0.10em',
+              textTransform: 'uppercase',
+              color: 'rgba(255,255,255,0.30)',
+              background: 'none', border: 'none',
+              borderTop: '2px solid transparent',
+              cursor: 'pointer', fontFamily: 'inherit', paddingBottom: 4,
+            }}
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
+                d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
+            Logout
+          </button>
+        </nav>
+      </div>
+    )
+  }
+
+  /* ── DESKTOP LAYOUT ── */
   return (
     <div className="flex min-h-screen">
       {/* Sidebar */}
@@ -61,7 +157,8 @@ export default function AdminLayout({ children }) {
       }}>
         {/* Brand */}
         <div style={{ padding: '28px 24px 24px', borderBottom: '1px solid rgba(255,255,255,0.12)' }}>
-          <img src="/icon-white.png" alt="SVN AR Gallery" style={{ width: 36, height: 36, objectFit: 'contain', marginBottom: 12, opacity: 0.9 }} />
+          <img src="/icon-white.png" alt="SVN AR Gallery"
+            style={{ width: 36, height: 36, objectFit: 'contain', marginBottom: 12, opacity: 0.9 }} />
           <p style={{ fontSize: 14, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#fff' }}>SVN AR Gallery</p>
           <p style={{ fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)', marginTop: 2 }}>Admin</p>
         </div>

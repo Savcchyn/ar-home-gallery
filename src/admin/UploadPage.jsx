@@ -146,8 +146,8 @@ export default function UploadPage() {
   }
 
   return (
-    <div className="p-8 max-w-2xl mx-auto">
-      <div className="mb-10">
+    <div style={{ padding: 'clamp(16px, 4vw, 32px)', maxWidth: '42rem', margin: '0 auto' }}>
+      <div style={{ marginBottom: 'clamp(20px, 4vw, 40px)' }}>
         <h1 style={{ fontSize: 26, fontWeight: 500, letterSpacing: '0.08em', textTransform: 'uppercase' }}>Neuer Marker</h1>
         <p style={{ fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.5)', marginTop: 6 }}>
           Bild + Video hochladen · .mind-Datei wird automatisch generiert
@@ -169,7 +169,7 @@ export default function UploadPage() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 16 }}>
             <div>
               <label className="label">Marker-Bild</label>
               <FileDropzone
