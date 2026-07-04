@@ -60,23 +60,6 @@
     }
     #error-msg { color: #ff9090; font-size: 12px; text-align: center; max-width: 280px; margin-top: 12px; display: none; letter-spacing: 0.04em; position: relative; z-index: 2; }
 
-    /* ── Desktop QR — the AR experience is built for phones ── */
-    #qr-panel { display: none; }
-    @media (pointer: fine) and (min-width: 820px) {
-      #qr-panel {
-        display: flex; flex-direction: column; align-items: center; gap: 14px;
-        margin-top: 26px; position: relative; z-index: 2;
-        background: #fff; padding: 20px; border-radius: 18px;
-      }
-      #qr-panel img { width: 176px; height: 176px; display: block; image-rendering: pixelated; }
-      #qr-panel span {
-        color: #2300FB; font-size: 11px; font-weight: 600; letter-spacing: 0.12em;
-        text-transform: uppercase; text-align: center; line-height: 1.5;
-      }
-      /* the camera start button is not useful on desktop — scan instead */
-      #start-btn { display: none !important; }
-    }
-
     /* ── Loading animation canvas ── */
     #loading-canvas {
       position: absolute; inset: 0; z-index: 1;
@@ -168,12 +151,6 @@
   <small id="status-sub"></small>
   <button id="start-btn">Halte die Kamera über den Image Marker</button>
   <div id="error-msg"></div>
-
-  <!-- Desktop only: scan to continue on a phone -->
-  <div id="qr-panel">
-    <img src="/ar-gallery-qr.png" alt="QR-Code — AR Gallery auf dem Smartphone öffnen" />
-    <span>Scan to open<br>on your phone</span>
-  </div>
 </div>
 
 <div id="debug"></div>
