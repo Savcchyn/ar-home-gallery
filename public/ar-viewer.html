@@ -399,34 +399,32 @@ async function compileMindFile(markers) {
   log('Lade MindAR Compiler...')
   statusText.textContent = 'AR wird vorbereitet...'
 
-  // Dynamically import MindAR compiler
+  // Dynamically import MindAR compiler (only needed for its (de)serialization helpers —
+  // each marker already ships a precompiled .mind file from the admin upload step)
   const mod = await import('https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js')
   const Compiler = mod.Compiler || mod.default?.Compiler
   if (!Compiler) throw new Error('Compiler nicht gefunden')
   log('Compiler geladen')
 
-  // Load all target images
-  statusText.textContent = 'Bilder werden geladen...'
-  const images = await Promise.all(markers.map((m, i) => new Promise((resolve, reject) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => { log(`Bild ${i} geladen`); resolve(img) }
-    img.onerror = (e) => reject(new Error(`Bild ${i} Fehler: ${m.image_url}`))
-    img.src = m.image_url
-  })))
-  log(`${images.length} Bilder geladen`)
-
-  // Compile all into one .mind file
+  // Fetch each marker's precompiled .mind file and merge them into one
+  // multi-target buffer — no feature-extraction/recompilation at runtime.
+  statusText.textContent = 'AR-Targets werden geladen...'
   const compiler = new Compiler()
-  statusText.textContent = 'AR-Targets werden kompiliert...'
-  await compiler.compileImageTargets(images, (progress) => {
-    setAnimProgress(progress)
-    log(`Kompiliere: ${Math.round(progress * 100)}%`)
-  })
+  let combined = []
+  for (let i = 0; i < markers.length; i++) {
+    const res = await fetch(markers[i].mind_url)
+    if (!res.ok) throw new Error(`Target ${i} Fehler: ${res.status}`)
+    const buf = await res.arrayBuffer()
+    combined = combined.concat(compiler.importData(buf))
+    setAnimProgress((i + 1) / markers.length)
+    log(`Target ${i + 1}/${markers.length} geladen`)
+  }
+  compiler.data = combined
+
   const buffer = await compiler.exportData()
   const blob = new Blob([buffer])
   const url = URL.createObjectURL(blob)
-  log('Kompilierung fertig')
+  log('Targets zusammengeführt')
   return url
 }
 
@@ -483,7 +481,7 @@ function buildScene(markers, mindUrl) {
 
   scene = document.createElement('a-scene')
   scene.setAttribute('mindar-image',
-    `imageTargetSrc: ${mindUrl}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.0001; filterBeta: 0.1; warmupTolerance: 10; missTolerance: 50; maxTrack: ${markers.length}`)
+    `imageTargetSrc: ${mindUrl}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.0001; filterBeta: 0.1; warmupTolerance: 10; missTolerance: 50; maxTrack: 2`)
   scene.setAttribute('color-space', 'sRGB')
   scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true; alpha: true')
   scene.setAttribute('background', 'transparent: true')
@@ -598,7 +596,7 @@ function buildScene(markers, mindUrl) {
       video.setAttribute('playsinline', '')
       video.setAttribute('webkit-playsinline', '')
       video.crossOrigin = 'anonymous'
-      video.src = marker.video_url
+      video.preload = 'none'   // don't fetch/decode until this target is actually seen
       videoEls.push(video)
 
       let videoReady = false
@@ -626,6 +624,7 @@ function buildScene(markers, mindUrl) {
         log(`🎯 targetFound[${index}] video`)
         hint.style.opacity = '0'
         setStatus(marker, 'loading')
+        if (!video.src) video.src = marker.video_url
         if (!videoReady) applyVideoTexture()
         video.play()
           .then(() => {
@@ -659,7 +658,7 @@ function buildScene(markers, mindUrl) {
     hint.style.display = 'flex'; controls.style.display = 'flex'
     log(`✅ arReady videos=${videoEls.length}`)
     fixCameraSize()
-    videoEls.forEach((v,i) => v.play().then(()=>log(`v${i} ok`)).catch(e=>log(`v${i} fail:${e.message}`)))
+    // Videos load & play lazily on targetFound — never play all at once (mobile OOM crash)
   })
   scene.addEventListener('arError', (e) => {
     log(`❌ arError: ${JSON.stringify(e.detail)}`)
