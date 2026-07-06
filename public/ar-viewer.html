@@ -590,13 +590,23 @@ function buildScene(markers, mindUrl) {
       target.appendChild(plane)
 
       const video = document.createElement('video')
+      video.id = `ar-vid-${index}`   // keep fixCameraSize()'s `video:not([id])` off our AR videos
       video.muted = true
       video.loop = true
       video.playsInline = true
       video.setAttribute('playsinline', '')
       video.setAttribute('webkit-playsinline', '')
+      video.setAttribute('muted', '')
       video.crossOrigin = 'anonymous'
-      video.preload = 'none'   // don't fetch/decode until this target is actually seen
+      // Preload only headers/dimensions (cheap) so the target is warm and sized
+      // ahead of time — full media data streams in on targetFound. Avoids both the
+      // cold-start delay of preload=none and the OOM of decoding all videos at once.
+      video.preload = 'metadata'
+      video.src = marker.video_url
+      // iOS Safari only decodes frames into a WebGL texture when the <video> is in
+      // the DOM, so keep it attached but visually hidden.
+      video.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;'
+      document.body.appendChild(video)
       videoEls.push(video)
 
       let videoReady = false
@@ -620,20 +630,33 @@ function buildScene(markers, mindUrl) {
         log(`video texture applied`)
       }
 
+      const revealVideo = () => {
+        const mesh = plane.getObject3D('mesh')
+        if (mesh) mesh.material.opacity = 1
+        setStatus(marker, 'playing')
+      }
+
+      // Attempt playback; if it rejects because data isn't buffered yet,
+      // retry as soon as the browser reports it can play.
+      const startPlayback = () => {
+        video.play()
+          .then(() => { log(`video playing`); revealVideo() })
+          .catch(e => {
+            log('play retry (' + e.message + ')')
+            video.addEventListener('canplay', () => {
+              video.play().then(revealVideo).catch(err => log('play fail:' + err.message))
+            }, { once: true })
+          })
+      }
+      // Once frames actually start rendering, make sure the plane is visible.
+      video.addEventListener('playing', revealVideo)
+
       target.addEventListener('targetFound', () => {
         log(`🎯 targetFound[${index}] video`)
         hint.style.opacity = '0'
         setStatus(marker, 'loading')
-        if (!video.src) video.src = marker.video_url
         if (!videoReady) applyVideoTexture()
-        video.play()
-          .then(() => {
-            log(`video playing`)
-            const mesh = plane.getObject3D('mesh')
-            if (mesh) mesh.material.opacity = 1
-            setStatus(marker, 'playing')
-          })
-          .catch(e => log('play fail:' + e.message))
+        startPlayback()
       })
       target.addEventListener('targetLost', () => {
         log(`targetLost[${index}]`)
