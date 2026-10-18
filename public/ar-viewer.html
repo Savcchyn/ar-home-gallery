@@ -729,14 +729,14 @@ AFRAME.registerComponent('smooth-pose', {
   },
 })
 
-// Scale a texture like CSS `object-fit: cover`: the media fills exactly the marker
-// image; whatever doesn't fit is cropped instead of distorting the media.
-function coverTexture(tex, mediaW, mediaH, planeW, planeH) {
-  const media = mediaW / mediaH, plane = planeW / planeH
-  tex.repeat.set(1, 1)
-  tex.offset.set(0, 0)
-  if (media > plane) { tex.repeat.x = plane / media; tex.offset.x = (1 - tex.repeat.x) / 2 }
-  else               { tex.repeat.y = media / plane; tex.offset.y = (1 - tex.repeat.y) / 2 }
+// Size the overlay plane like CSS `object-fit: contain`: the whole media is visible,
+// keeps its proportions and sits centred within the picture — nothing is cropped.
+function containPlane(plane, layout, mediaW, mediaH) {
+  const media = mediaW / mediaH, box = layout.width / layout.height
+  const width  = media > box ? layout.width : layout.height * media
+  const height = media > box ? layout.width / media : layout.height
+  plane.setAttribute('width', String(width))
+  plane.setAttribute('height', String(height))
 }
 
 let statusMarker = null
@@ -935,7 +935,7 @@ function setupVideoOverlay(marker, index, target, content, plane, layout) {
     if (!mesh) { setTimeout(applyVideoTexture, 100); return }
     texture = new THREE.VideoTexture(video)
     texture.colorSpace = THREE.SRGBColorSpace
-    if (video.videoWidth) coverTexture(texture, video.videoWidth, video.videoHeight, layout.width, layout.height)
+    if (video.videoWidth) containPlane(plane, layout, video.videoWidth, video.videoHeight)
     mesh.material = new THREE.MeshBasicMaterial({
       map: texture, transparent: true, opacity: 0, side: THREE.DoubleSide,
       depthWrite: false, toneMapped: false
@@ -945,7 +945,7 @@ function setupVideoOverlay(marker, index, target, content, plane, layout) {
 
   video.addEventListener('loadedmetadata', () => {
     log(`video meta: ${video.videoWidth}x${video.videoHeight}`)
-    if (texture) coverTexture(texture, video.videoWidth, video.videoHeight, layout.width, layout.height)
+    containPlane(plane, layout, video.videoWidth, video.videoHeight)
   })
 
   // Attempt playback; if it rejects because data isn't buffered yet,
@@ -1030,7 +1030,7 @@ function setupGifOverlay(marker, index, target, content, plane, layout) {
       const pixels = new Uint8ClampedArray(w * h * 4)
       const tex = new THREE.CanvasTexture(canvas)
       tex.colorSpace = THREE.SRGBColorSpace
-      coverTexture(tex, w, h, layout.width, layout.height)
+      containPlane(plane, layout, w, h)
       plane.getObject3D('mesh').material = new THREE.MeshBasicMaterial({
         map: tex, transparent: true, opacity: 0, alphaTest: 0.01,
         side: THREE.DoubleSide, depthWrite: false, toneMapped: false

@@ -16,7 +16,7 @@ function StatCard({ label, value, sub }) {
 
 const mediaOverlayStyle = {
   position: 'absolute', inset: 0, width: '100%', height: '100%',
-  objectFit: 'cover', display: 'block', background: 'transparent',
+  objectFit: 'contain', display: 'block', background: 'transparent',
 }
 
 function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo, onReplaceMind }) {
@@ -93,7 +93,7 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo, onRe
           alt={marker.title}
           style={{ width: '100%', height: 'auto', objectFit: 'contain', display: 'block' }}
         />
-        {/* AR overlay preview — placed like in the AR viewer: covering exactly the picture */}
+        {/* AR overlay preview — placed like in the AR viewer: fitted into the picture, nothing cropped */}
         {showMedia && (
           marker.media_type === 'gif' ? (
             <img src={marker.video_url} alt="" style={mediaOverlayStyle} />
