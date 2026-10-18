@@ -49,8 +49,8 @@ export default function AdminLayout({ children }) {
     return () => window.removeEventListener('resize', handler)
   }, [])
 
-  async function handleLogout() {
-    await logout()
+  function handleLogout() {
+    logout()
     navigate('/admin/login')
   }
 

@@ -37,14 +37,14 @@ ar-home-gallery/
 │   │   ├── AdminApp.jsx       # Router für Admin-Bereich
 │   │   ├── AdminLayout.jsx    # Sidebar-Navigation
 │   │   ├── Dashboard.jsx      # Markerübersicht + Verwaltung
-│   │   ├── LoginPage.jsx      # Login (E-Mail + Passwort)
+│   │   ├── LoginPage.jsx      # Passwort-Login
 │   │   ├── MarkersPage.jsx    # Bildübersicht aller Marker
 │   │   ├── QRPage.jsx         # QR-Code + Link
 │   │   └── UploadPage.jsx     # Marker hochladen (3-Schritt)
 │   ├── components/
 │   │   └── MindFileCompiler.jsx  # In-Browser .mind Kompilierung
 │   ├── lib/
-│   │   ├── auth.js            # Admin-Login über Supabase Auth
+│   │   ├── auth.js            # Passwort-Auth (sessionStorage)
 │   │   ├── markers.js         # Supabase CRUD für Marker
 │   │   ├── markerQuality.js   # Tracking-Qualität aus .mind-Daten
 │   │   └── supabase.js        # Supabase Client + Storage Helpers
@@ -108,7 +108,7 @@ Geglättet wird stattdessen in der A-Frame-Komponente `smooth-pose`: Position, R
 
 ### Admin CMS
 
-Geschützter Bereich unter `/admin`. Login mit E-Mail und Passwort über **Supabase Auth** (Session in `sessionStorage`). Schreiben dürfen nur Konten aus der Tabelle `public.admins`. Das erzwingen Row Level Security und die Storage-Policies auf dem Server (`supabase-admin-auth.sql`, Umstellung siehe `MIGRATION-ADMIN-AUTH.md`). Im Frontend-Bundle steckt kein Passwort.
+Passwortgeschützter Bereich unter `/admin`. Passwort wird in `.env.local` als `VITE_ADMIN_PASSWORD` gesetzt und in `sessionStorage` gespeichert.
 
 **Upload-Flow (3 Schritte):**
 1. **Dateien:** Titel eingeben, Target-Bild (JPG/PNG) + Overlay-Video (MP4/GIF) auswählen. Warnungen bei großen Dateien (Video > 8 MB, GIF > 10 MB, Video > 1920 px)
@@ -156,6 +156,7 @@ Datei: `.env.local` (nicht in Git committed)
 ```env
 VITE_SUPABASE_URL=https://zeyoufxdmuubqpbotywc.supabase.co
 VITE_SUPABASE_ANON_KEY=eyJhbGci...
+VITE_ADMIN_PASSWORD=dein-admin-passwort
 VITE_APP_URL=https://ar-home-gallery-2-1n45.vercel.app
 ```
 
@@ -213,6 +214,7 @@ Alle Labels: uppercase + `letter-spacing: 0.08–0.16em`
 - **iOS Autoplay:** Videos müssen `muted: true` sein — Audio ist im AR-Viewer standardmäßig stumm (Nutzer kann per 🔊 aktivieren).
 - **Tracking-Qualität:** MindAR erkennt kontrastreiche, detailreiche Bilder am besten. Einfarbige oder sehr kleine Bilder können schwer zu tracken sein.
 - **Max. Marker:** MindAR empfiehlt maximal 15 gleichzeitig kompilierte Targets.
+- **Admin-Schutz:** Das Admin-Passwort wird nur im Browser geprüft. Vite schreibt `VITE_ADMIN_PASSWORD` ins öffentliche JS-Bundle, und der Anon-Key darf laut Schema schreiben. Der Admin-Bereich bietet also keinen echten Schutz (bewusste Entscheidung, Oktober 2026). Eine fertige Variante mit Supabase Auth und RLS liegt im Branch `fix/admin-supabase-auth`.
 
 ---
 

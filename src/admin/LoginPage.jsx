@@ -3,23 +3,17 @@ import { useNavigate } from 'react-router-dom'
 import { login } from '../lib/auth'
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState(null)
-  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
   const navigate = useNavigate()
 
-  async function handleSubmit(e) {
+  function handleSubmit(e) {
     e.preventDefault()
-    setBusy(true)
-    try {
-      await login(email.trim(), password)
+    if (login(password)) {
       navigate('/admin')
-    } catch (err) {
-      setError(err.message)
+    } else {
+      setError(true)
       setPassword('')
-    } finally {
-      setBusy(false)
     }
   }
 
@@ -40,34 +34,21 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="card space-y-5">
           <div>
-            <label className="label">E-Mail</label>
-            <input
-              type="email"
-              className="input"
-              autoComplete="username"
-              value={email}
-              onChange={e => { setEmail(e.target.value); setError(null) }}
-              required
-              autoFocus
-            />
-          </div>
-          <div>
             <label className="label">Passwort</label>
             <input
               type="password"
               className="input"
-              autoComplete="current-password"
               placeholder="••••••••"
               value={password}
-              onChange={e => { setPassword(e.target.value); setError(null) }}
-              required
+              onChange={e => { setPassword(e.target.value); setError(false) }}
+              autoFocus
             />
             {error && (
-              <p style={{ color: '#ff9090', fontSize: 12, marginTop: 8 }}>{error}</p>
+              <p style={{ color: '#ff9090', fontSize: 12, marginTop: 8 }}>Falsches Passwort.</p>
             )}
           </div>
-          <button type="submit" className="btn-primary w-full" style={{ padding: '14px' }} disabled={busy}>
-            {busy ? 'Anmelden…' : 'Anmelden'}
+          <button type="submit" className="btn-primary w-full" style={{ padding: '14px' }}>
+            Anmelden
           </button>
         </form>
       </div>
