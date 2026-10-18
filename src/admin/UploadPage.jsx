@@ -138,6 +138,7 @@ export default function UploadPage() {
   const [videoFile, setVideoFile] = useState(null)
   const [mindFile, setMindFile] = useState(null)
   const [quality, setQuality] = useState(null)
+  const [trackedCrop, setTrackedCrop] = useState(null)
   const [compiling, setCompiling] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState('')
@@ -148,9 +149,10 @@ export default function UploadPage() {
   const isGif = videoFile && (videoFile.type === 'image/gif' || videoFile.name.endsWith('.gif'))
   const mediaMB = videoFile ? videoFile.size / 1024 / 1024 : 0
 
-  async function handleCompileComplete(blob, rating) {
+  async function handleCompileComplete(blob, rating, crop) {
     setMindFile(blob)
     setQuality(rating)
+    setTrackedCrop(crop)
     setCompiling(false)
     setStep(2)
   }
@@ -315,6 +317,11 @@ export default function UploadPage() {
                 <p style={{ fontSize: 11, color: quality.level === 'good' ? 'rgba(255,255,255,0.5)' : quality.color, marginTop: 4 }}>
                   {quality.hint}
                 </p>
+                {trackedCrop && (
+                  <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', marginTop: 4 }}>
+                    Erkannt wird der detailreichste Bildausschnitt — das Video liegt trotzdem über dem ganzen Bild.
+                  </p>
+                )}
               </div>
             )}
             <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>

@@ -114,3 +114,20 @@ export async function replaceMarkerVideo(marker, newVideoFile) {
   if (error) throw error
   return videoUrl
 }
+
+// Replace a marker's compiled AR target (e.g. after improving its tracking)
+export async function replaceMarkerMind(marker, mindBlob) {
+  // New file name, so the AR viewer's cache (keyed by URL) picks up the new target
+  const mindPath = `${marker.id}/target-${Date.now()}.mind`
+  await uploadFile(BUCKETS.MIND, mindPath, mindBlob)
+  const mindUrl = getPublicUrl(BUCKETS.MIND, mindPath)
+
+  const { error } = await supabase
+    .from('markers')
+    .update({ mind_url: mindUrl, mind_path: mindPath })
+    .eq('id', marker.id)
+  if (error) throw error
+
+  await deleteFile(BUCKETS.MIND, marker.mind_path).catch(() => {})   // old file is no longer referenced
+  return { mind_url: mindUrl, mind_path: mindPath }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { rateTarget } from '../lib/markerQuality'
+import { compileMarkerTarget, loadImage } from '../lib/compileTarget'
 
 export default function MindFileCompiler({ imageFile, onComplete, onError }) {
   const [progress, setProgress] = useState(0)
@@ -14,50 +14,32 @@ export default function MindFileCompiler({ imageFile, onComplete, onError }) {
 
   async function compile() {
     try {
-      setStatus('Lade MindAR Compiler...')
-      setProgress(10)
-
-      // mindar-image.prod.js setzt window.MINDAR.IMAGE.Compiler
-      // und hat KEINE THREE.js-Abhängigkeit
-      await import('mind-ar/dist/mindar-image.prod.js')
-
-      const Compiler = window.MINDAR?.IMAGE?.Compiler
-      if (!Compiler) throw new Error('Compiler nicht gefunden (window.MINDAR.IMAGE.Compiler)')
-
-      setProgress(25)
       setStatus('Bild wird vorbereitet...')
+      setProgress(10)
 
       const imageUrl = URL.createObjectURL(imageFile)
       const img = await loadImage(imageUrl)
 
-      setProgress(40)
+      setProgress(20)
       setStatus('Feature-Punkte werden extrahiert...')
 
-      const compiler = new Compiler()
-
-      await compiler.compileImageTargets([img], (p) => {
-        setProgress(40 + Math.round(p * 50))
-        setStatus(`Kompiliere... ${Math.round(p * 100)}%`)
+      // Compiles the full image; if its tracking rates weak, also a few crops of the
+      // busiest parts (step 2+) and keeps the best one.
+      const result = await compileMarkerTarget(img, (step, total) => {
+        setProgress(20 + Math.round((step - 1) / total * 75))
+        setStatus(step === 1 ? 'Kompiliere…' : `Optimiere Bildausschnitt ${step - 1}/${total - 1}…`)
       })
-
-      setProgress(95)
-      setStatus('Exportiere .mind-Datei...')
-
-      const buffer = await compiler.exportData()
-      const blob = new Blob([buffer])
-      const quality = rateTarget(compiler.data[0])
 
       URL.revokeObjectURL(imageUrl)
       setProgress(100)
       setStatus('Fertig!')
 
-      setTimeout(() => onComplete(blob, quality), 500)
+      setTimeout(() => onComplete(result.blob, result.quality, result.crop), 500)
     } catch (e) {
       console.error('MindAR compile error:', e)
       onError('Kompilierung fehlgeschlagen: ' + (e?.message || String(e)))
     }
   }
-
   return (
     <div className="card space-y-6">
       <div className="text-center">
@@ -89,20 +71,10 @@ export default function MindFileCompiler({ imageFile, onComplete, onError }) {
       </div>
 
       <p className="text-xs text-gallery-muted text-center">
-        Dies kann je nach Bildgröße 10–60 Sekunden dauern.
+        Dies kann je nach Bildgröße 10–60 Sekunden dauern, bei schwachen Bildern etwas länger.
       </p>
 
       <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
     </div>
   )
-}
-
-function loadImage(src) {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('Bild konnte nicht geladen werden'))
-    img.src = src
-  })
 }

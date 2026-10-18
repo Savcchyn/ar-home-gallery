@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { getMarkers, toggleMarker, deleteMarker, updateMarkerTitle, replaceMarkerVideo } from '../lib/markers'
+import { getMarkers, toggleMarker, deleteMarker, updateMarkerTitle, replaceMarkerVideo, replaceMarkerMind } from '../lib/markers'
 import { rateMindFile } from '../lib/markerQuality'
+import { compileMarkerTarget, loadImage } from '../lib/compileTarget'
 
 function StatCard({ label, value, sub }) {
   return (
@@ -13,14 +14,47 @@ function StatCard({ label, value, sub }) {
   )
 }
 
-function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo }) {
+const mediaOverlayStyle = {
+  position: 'absolute', inset: 0, width: '100%', height: '100%',
+  objectFit: 'cover', display: 'block', background: 'transparent',
+}
+
+function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo, onReplaceMind }) {
   const [editing, setEditing]           = useState(false)
   const [title, setTitle]               = useState(marker.title)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [replacing, setReplacing]       = useState(false)
   const [replaceError, setReplaceError] = useState(null)
   const [quality, setQuality]           = useState(null)
+  const [showMedia, setShowMedia]       = useState(false)
+  const [improving, setImproving]       = useState(null)   // progress text while recompiling
+  const [improveResult, setImproveResult] = useState(null)
   const fileRef = useRef()
+
+  // Recompile the target, also from crops of the busiest image parts, and keep it if
+  // it tracks better than the current one
+  async function handleImproveTracking() {
+    setImproveResult(null)
+    setImproving('Bild wird geladen…')
+    try {
+      const img = await loadImage(marker.image_url)
+      const result = await compileMarkerTarget(img, (step, total) =>
+        setImproving(`Kompiliere Variante ${step}/${total}…`))
+      const before = quality?.trackingPoints ?? 0
+      const after = result.quality.trackingPoints
+      if (after > before) {
+        setImproving('Wird gespeichert…')
+        await onReplaceMind(marker, result.blob)
+        setImproveResult({ ok: true, text: `Verbessert: ${before} → ${after} Tracking-Punkte${result.crop ? ' (detailreichster Bildausschnitt)' : ''}.` })
+      } else {
+        setImproveResult({ ok: false, text: `Keine bessere Variante gefunden (${before} Tracking-Punkte). Das Motiv hat zu wenig Struktur – hier hilft nur ein anderes Marker-Bild, z. B. mit Rahmen oder Umgebung.` })
+      }
+    } catch (err) {
+      setImproveResult({ ok: false, text: 'Fehler: ' + err.message })
+    } finally {
+      setImproving(null)
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -59,6 +93,25 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo }) {
           alt={marker.title}
           style={{ width: '100%', height: 'auto', objectFit: 'contain', display: 'block' }}
         />
+        {/* AR overlay preview — placed like in the AR viewer: covering exactly the picture */}
+        {showMedia && (
+          marker.media_type === 'gif' ? (
+            <img src={marker.video_url} alt="" style={mediaOverlayStyle} />
+          ) : (
+            <video src={marker.video_url} style={mediaOverlayStyle} autoPlay muted loop playsInline controls />
+          )
+        )}
+        <button
+          onClick={() => setShowMedia(s => !s)}
+          style={{
+            position: 'absolute', top: 40, left: 10, zIndex: 2,   // below the badges, clear of the video controls
+            padding: '6px 12px', borderRadius: 100, cursor: 'pointer', fontFamily: 'inherit',
+            fontSize: 9, letterSpacing: '0.12em', textTransform: 'uppercase',
+            background: 'rgba(35,0,251,0.75)', border: '1px solid rgba(255,255,255,0.3)', color: '#fff',
+          }}
+        >
+          {showMedia ? '✕ Bild zeigen' : `▶ ${marker.media_type === 'gif' ? 'GIF' : 'Video'} ansehen`}
+        </button>
         {/* Active badge */}
         <div style={{
           position: 'absolute', top: 10, right: 10,
@@ -120,6 +173,20 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo }) {
           <p style={{ fontSize: 10, color: quality.color, lineHeight: 1.5 }}>
             {quality.hint} ({quality.trackingPoints} Tracking-Punkte)
           </p>
+        )}
+
+        {quality && quality.level !== 'good' && (
+          <button
+            className="btn-secondary"
+            style={{ width: '100%', fontSize: 10, padding: '8px', justifyContent: 'center' }}
+            onClick={handleImproveTracking}
+            disabled={!!improving}
+          >
+            {improving || '✦ Tracking verbessern'}
+          </button>
+        )}
+        {improveResult && (
+          <p style={{ fontSize: 10, lineHeight: 1.5, color: improveResult.ok ? '#7dffa0' : '#fbbf24' }}>{improveResult.text}</p>
         )}
 
         {/* Replace video */}
@@ -204,6 +271,11 @@ export default function Dashboard() {
     ))
   }
 
+  async function handleReplaceMind(marker, blob) {
+    const update = await replaceMarkerMind(marker, blob)
+    setMarkers(ms => ms.map(m => m.id === marker.id ? { ...m, ...update } : m))
+  }
+
   const active = markers.filter(m => m.active).length
 
   return (
@@ -260,6 +332,7 @@ export default function Dashboard() {
               onDelete={handleDelete}
               onRename={handleRename}
               onReplaceVideo={handleReplaceVideo}
+              onReplaceMind={handleReplaceMind}
             />
           ))}
         </div>

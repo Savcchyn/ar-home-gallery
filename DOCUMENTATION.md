@@ -67,7 +67,7 @@ Der AR-Viewer ist eine **standalone HTML-Datei** ohne React-Abhängigkeiten, die
 1. Supabase-Credentials werden aus URL-Parametern (`?u=...&k=...`) gelesen
 2. Alle aktiven Marker werden aus der Datenbank geladen
 3. Die vorkompilierten `.mind`-Dateien aller Marker werden **sofort und parallel** geladen (noch auf dem Startbildschirm), im Cache API des Browsers gespeichert (`ar-mind-v1`) und per msgpack zu einer Multi-Target-Datei zusammengeführt. Kaputte/veraltete Dateien werden übersprungen, ohne die übrigen Marker zu verschieben.
-4. Nach Tipp auf „Start“ wird die A-Frame-Szene aufgebaut, die Kamera läuft mit 720p (Safari liefert ohne Größenangabe nur 640×480)
+4. Nach Tipp auf „Start“ wird die A-Frame-Szene aufgebaut. Die Kamera läuft mit dem Browser-Standard (Safari: 640×480). MindAR sucht Bilder immer in einem 256-px-Fenster um die Bildmitte, eine höhere Auflösung verkleinert dieses Fenster relativ zum Bild. Mit `?cam=720` lässt sich das testen.
 5. Bei Erkennung eines Bildes (`targetFound`) wird das zugehörige Video/GIF als Three.js-Overlay dargestellt
 6. Sobald AR läuft, werden die Overlay-Medien im Hintergrund vorgeladen (kleinste zuerst, eine Datei nach der anderen, max. 60 MB). Wird ein Bild erkannt, dessen Medium noch fehlt, pausiert das Vorladen, bis dieses Medium läuft.
 
@@ -94,6 +94,10 @@ maxTrack: 1                      // bei >1 läuft die Erkennung in jedem Frame m
 
 Geglättet wird stattdessen in der A-Frame-Komponente `smooth-pose`: Position, Rotation und Skalierung getrennt, adaptiv nach Geschwindigkeit (ruhig im Stillstand, folgt schnell bei Bewegung), in Bildschirm-Framerate. Beim Wiederfinden springt das Overlay direkt an die neue Stelle.
 
+**Wiederfinden im selben Frame** (`enableRedetection`): MindARs Template-Tracker verliert ein Bild, sobald weniger als 4 seiner Tracking-Punkte passen. Bilder mit großen Farbflächen (z. B. Nazar) wurden deshalb erkannt, aber nie angezeigt. Scheitert das Tracking, sucht der Viewer das Bild im selben Frame per Feature-Erkennung in einem Fenster um seine letzte Position und macht mit dieser Pose weiter.
+
+**Bildausschnitt-Targets:** Eine `.mind`-Datei kann ein Feld `crop` enthalten (`x, y, width, height, imageWidth, imageHeight` in Pixeln des Original-Bildes). Dann wurde nur der detailreichste Ausschnitt als Target kompiliert. Der Viewer legt das Overlay trotzdem über das ganze Bild (`overlayLayout`).
+
 **Test-Parameter** (an die Viewer-URL anhängen, z. B. `&debug&pbeta=12`):
 
 | Parameter | Standard | Wirkung |
@@ -101,8 +105,9 @@ Geglättet wird stattdessen in der A-Frame-Komponente `smooth-pose`: Position, R
 | `debug` | – | Log-Ausgabe auf dem Bildschirm (u. a. Kameraauflösung) |
 | `pmin` / `rmin` | 1.0 | Glättung von Position/Rotation im Stillstand (Hz, kleiner = ruhiger) |
 | `pbeta` / `rbeta` | 8 / 5 | Wie schnell Position/Rotation bei Bewegung folgen (größer = weniger Nachziehen) |
-| `cam` | 720 | Angeforderte Kamera-Auflösung (kurze Seite), `0` = Browser-Standard |
+| `cam` | 0 | Angeforderte Kamera-Auflösung (kurze Seite), `0` = Browser-Standard |
 | `track` | 1 | Gleichzeitig getrackte Marker |
+| `redetect` | 1 | `0` schaltet das Wiederfinden im selben Frame ab |
 | `warm` / `miss` | 3 / 5 | Frames bis Ein-/Ausblenden |
 | `prefetch` | 60 | MB, die im Hintergrund vorgeladen werden (`0` = aus) |
 
@@ -112,10 +117,14 @@ Passwortgeschützter Bereich unter `/admin`. Passwort wird in `.env.local` als `
 
 **Upload-Flow (3 Schritte):**
 1. **Dateien:** Titel eingeben, Target-Bild (JPG/PNG) + Overlay-Video (MP4/GIF) auswählen. Warnungen bei großen Dateien (Video > 8 MB, GIF > 10 MB, Video > 1920 px)
-2. **Kompilieren:** MindAR-Compiler generiert `.mind`-Datei im Browser
+2. **Kompilieren:** MindAR-Compiler generiert `.mind`-Datei im Browser (`src/lib/compileTarget.js`). Bewertet das ganze Bild nicht „Gut“, werden zusätzlich bis zu 4 Ausschnitte kompiliert: der Rahmen ohne leere Ränder und die dichtesten Fenster in drei Größen. Gewinnt ein Ausschnitt mit mindestens 2 Tracking-Punkten mehr, wird er verwendet.
 3. **Hochladen:** Zeigt die **Tracking-Qualität** des Bildes, dann werden alle 3 Dateien + Metadaten zu Supabase hochgeladen (`cacheControl` 1 Jahr; ersetzte Videos bekommen einen neuen Dateinamen)
 
 **Tracking-Qualität** (`src/lib/markerQuality.js`, auch als Badge im Dashboard): MindAR verfolgt ein erkanntes Bild auf einer 128-px-Version und verliert es, sobald weniger als 4 dieser Tracking-Punkte im Kamerabild passen. Bewertung: < 8 Punkte = *Kritisch*, < 16 = *Schwach*, sonst *Gut*.
+
+**Dashboard:**
+- **„▶ Video ansehen“:** Zeigt das Overlay-Video bzw. GIF direkt über dem Marker-Bild, so wie es in AR platziert wird.
+- **„✦ Tracking verbessern“** (nur bei Schwach/Kritisch): Kompiliert das Target neu, mit Ausschnitt-Suche wie beim Upload. Ist das Ergebnis besser, wird die neue `.mind`-Datei unter neuem Dateinamen gespeichert und die alte gelöscht.
 
 ---
 
