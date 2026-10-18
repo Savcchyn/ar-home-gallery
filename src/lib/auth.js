@@ -1,18 +1,35 @@
-const SESSION_KEY = 'ar_gallery_admin'
-const ADMIN_PASSWORD = import.meta.env.VITE_ADMIN_PASSWORD
+import { supabase } from './supabase'
 
-export function login(password) {
-  if (password === ADMIN_PASSWORD) {
-    sessionStorage.setItem(SESSION_KEY, 'true')
-    return true
+// Admin login via Supabase Auth. The password is checked by Supabase — nothing secret
+// ships in the frontend bundle — and writes are only allowed for users listed in
+// public.admins (see supabase-admin-auth.sql).
+
+export async function login(email, password) {
+  const { error } = await supabase.auth.signInWithPassword({ email, password })
+  if (error) throw new Error('E-Mail oder Passwort falsch.')
+
+  const { data: isAdmin, error: checkError } = await supabase.rpc('is_admin')
+  if (checkError) {
+    await supabase.auth.signOut()
+    throw new Error('Admin-Prüfung fehlgeschlagen – ist supabase-admin-auth.sql (Teil 1) ausgeführt?')
   }
-  return false
+  if (!isAdmin) {
+    await supabase.auth.signOut()
+    throw new Error('Dieses Konto hat keinen Admin-Zugang.')
+  }
 }
 
-export function logout() {
-  sessionStorage.removeItem(SESSION_KEY)
+export async function logout() {
+  await supabase.auth.signOut()
 }
 
-export function isAuthenticated() {
-  return sessionStorage.getItem(SESSION_KEY) === 'true'
+export async function getSession() {
+  const { data } = await supabase.auth.getSession()
+  return data.session
+}
+
+// Calls back with the current session (or null) whenever it changes; returns unsubscribe
+export function onSessionChange(callback) {
+  const { data } = supabase.auth.onAuthStateChange((_event, session) => callback(session))
+  return () => data.subscription.unsubscribe()
 }

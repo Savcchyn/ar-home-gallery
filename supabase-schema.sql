@@ -19,24 +19,44 @@ CREATE TABLE IF NOT EXISTS public.markers (
 -- 2. Row Level Security aktivieren
 ALTER TABLE public.markers ENABLE ROW LEVEL SECURITY;
 
--- 3. Policy: Alle dürfen Marker lesen (öffentlich für AR-Viewer)
-CREATE POLICY "Public read" ON public.markers
-  FOR SELECT USING (true);
+-- 3. Admins: Supabase-Auth-Konten mit Schreibrechten (siehe MIGRATION-ADMIN-AUTH.md)
+CREATE TABLE IF NOT EXISTS public.admins (
+  user_id    UUID PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.admins ENABLE ROW LEVEL SECURITY;   -- keine Policies: nur über is_admin()
 
--- 4. Policy: Nur authentifizierte User dürfen schreiben
--- (Wir nutzen den Anon Key im Frontend, daher volle Rechte für INSERT/UPDATE/DELETE)
--- Für mehr Sicherheit: Service Role Key nur im Backend verwenden
-CREATE POLICY "Anon write" ON public.markers
-  FOR ALL USING (true);
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (SELECT 1 FROM public.admins WHERE user_id = auth.uid())
+$$;
+REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated;
 
--- 5. Storage Buckets anlegen (manuell in Supabase Dashboard oder via API)
+-- 4. Policy: Alle dürfen aktive Marker lesen (öffentlich für AR-Viewer), Admins alle
+CREATE POLICY "Public read active markers" ON public.markers
+  FOR SELECT TO anon, authenticated
+  USING (active OR public.is_admin());
+
+-- 5. Policy: Nur Admins dürfen schreiben
+CREATE POLICY "Admins write markers" ON public.markers
+  FOR ALL TO authenticated
+  USING (public.is_admin())
+  WITH CHECK (public.is_admin());
+
+-- 6. Storage Buckets anlegen (manuell in Supabase Dashboard oder via API)
 -- Bucket: marker-images  (Public)
 -- Bucket: marker-videos  (Public)
 -- Bucket: mind-files     (Public)
 
 -- Storage Policies — für alle drei Buckets:
 -- SELECT: public (für AR-Viewer)
--- INSERT/UPDATE/DELETE: anon (für CMS)
+-- INSERT/UPDATE/DELETE: nur Admins (für CMS)
 
 -- Beispiel für marker-images:
 INSERT INTO storage.buckets (id, name, public)
@@ -50,11 +70,18 @@ ON CONFLICT (id) DO NOTHING;
 CREATE POLICY "Public read images" ON storage.objects
   FOR SELECT USING (bucket_id IN ('marker-images', 'marker-videos', 'mind-files'));
 
-CREATE POLICY "Anon upload" ON storage.objects
-  FOR INSERT WITH CHECK (bucket_id IN ('marker-images', 'marker-videos', 'mind-files'));
+CREATE POLICY "Admins upload marker files" ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (bucket_id IN ('marker-images', 'marker-videos', 'mind-files') AND public.is_admin());
 
-CREATE POLICY "Anon update" ON storage.objects
-  FOR UPDATE USING (bucket_id IN ('marker-images', 'marker-videos', 'mind-files'));
+CREATE POLICY "Admins update marker files" ON storage.objects
+  FOR UPDATE TO authenticated
+  USING      (bucket_id IN ('marker-images', 'marker-videos', 'mind-files') AND public.is_admin())
+  WITH CHECK (bucket_id IN ('marker-images', 'marker-videos', 'mind-files') AND public.is_admin());
 
-CREATE POLICY "Anon delete" ON storage.objects
-  FOR DELETE USING (bucket_id IN ('marker-images', 'marker-videos', 'mind-files'));
+CREATE POLICY "Admins delete marker files" ON storage.objects
+  FOR DELETE TO authenticated
+  USING (bucket_id IN ('marker-images', 'marker-videos', 'mind-files') AND public.is_admin());
+
+-- 7. Admin-Konto: unter Authentication → Users anlegen, Registrierung abschalten, dann
+-- INSERT INTO public.admins (user_id) SELECT id FROM auth.users WHERE email = '…';

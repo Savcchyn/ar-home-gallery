@@ -37,14 +37,14 @@ ar-home-gallery/
 │   │   ├── AdminApp.jsx       # Router für Admin-Bereich
 │   │   ├── AdminLayout.jsx    # Sidebar-Navigation
 │   │   ├── Dashboard.jsx      # Markerübersicht + Verwaltung
-│   │   ├── LoginPage.jsx      # Passwort-Login
+│   │   ├── LoginPage.jsx      # Login (E-Mail + Passwort)
 │   │   ├── MarkersPage.jsx    # Bildübersicht aller Marker
 │   │   ├── QRPage.jsx         # QR-Code + Link
 │   │   └── UploadPage.jsx     # Marker hochladen (3-Schritt)
 │   ├── components/
 │   │   └── MindFileCompiler.jsx  # In-Browser .mind Kompilierung
 │   ├── lib/
-│   │   ├── auth.js            # Passwort-Auth (sessionStorage)
+│   │   ├── auth.js            # Admin-Login über Supabase Auth
 │   │   ├── markers.js         # Supabase CRUD für Marker
 │   │   ├── markerQuality.js   # Tracking-Qualität aus .mind-Daten
 │   │   └── supabase.js        # Supabase Client + Storage Helpers
@@ -108,7 +108,7 @@ Geglättet wird stattdessen in der A-Frame-Komponente `smooth-pose`: Position, R
 
 ### Admin CMS
 
-Passwortgeschützter Bereich unter `/admin`. Passwort wird in `.env.local` als `VITE_ADMIN_PASSWORD` gesetzt und in `sessionStorage` gespeichert.
+Geschützter Bereich unter `/admin`. Login mit E-Mail und Passwort über **Supabase Auth** (Session in `sessionStorage`). Schreiben dürfen nur Konten aus der Tabelle `public.admins`. Das erzwingen Row Level Security und die Storage-Policies auf dem Server (`supabase-admin-auth.sql`, Umstellung siehe `MIGRATION-ADMIN-AUTH.md`). Im Frontend-Bundle steckt kein Passwort.
 
 **Upload-Flow (3 Schritte):**
 1. **Dateien:** Titel eingeben, Target-Bild (JPG/PNG) + Overlay-Video (MP4/GIF) auswählen. Warnungen bei großen Dateien (Video > 8 MB, GIF > 10 MB, Video > 1920 px)
@@ -156,7 +156,6 @@ Datei: `.env.local` (nicht in Git committed)
 ```env
 VITE_SUPABASE_URL=https://zeyoufxdmuubqpbotywc.supabase.co
 VITE_SUPABASE_ANON_KEY=eyJhbGci...
-VITE_ADMIN_PASSWORD=admin123
 VITE_APP_URL=https://ar-home-gallery-2-1n45.vercel.app
 ```
 
