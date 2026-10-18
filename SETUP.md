@@ -7,13 +7,16 @@
 3. Unter **Project Settings → API** kopiere:
    - `Project URL`
    - `anon public` Key
+4. Admin-Konto: **Authentication → Users → Add user** (E-Mail + Passwort, „Auto Confirm User“), in den Auth-Einstellungen *Allow new users to sign up* deaktivieren, dann im SQL Editor:
+   ```sql
+   INSERT INTO public.admins (user_id) SELECT id FROM auth.users WHERE email = 'deine-adresse@example.com';
+   ```
 
 ## 2. .env.local ausfüllen
 
 ```env
 VITE_SUPABASE_URL=https://dein-projekt.supabase.co
 VITE_SUPABASE_ANON_KEY=dein-anon-key
-VITE_ADMIN_PASSWORD=dein-sicheres-passwort
 ```
 
 ## 3. Lokal testen
@@ -21,7 +24,7 @@ VITE_ADMIN_PASSWORD=dein-sicheres-passwort
 ```bash
 npm run dev
 # → http://localhost:3000       AR Viewer (öffentlich)
-# → http://localhost:3000/admin CMS (Passwort-geschützt)
+# → http://localhost:3000/admin CMS (Login mit dem Admin-Konto)
 ```
 
 ## 4. Netlify Deployment
@@ -34,12 +37,11 @@ npm run dev
 4. **Environment Variables** in Netlify eintragen:
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
-   - `VITE_ADMIN_PASSWORD`
 5. Deploy starten
 
 ## 5. AR-Marker hinzufügen
 
-1. `/admin` öffnen → Passwort eingeben
+1. `/admin` öffnen → mit E-Mail und Passwort des Admin-Kontos anmelden
 2. **Upload** → Titel eingeben, Marker-Bild + WebM-Video hochladen
 3. `.mind`-Datei wird automatisch im Browser generiert (ca. 10–30 Sek.)
 4. Alles wird automatisch in Supabase hochgeladen
@@ -61,7 +63,7 @@ src/
 ├── admin/
 │   ├── AdminApp.jsx        # Routing + Auth Guard
 │   ├── AdminLayout.jsx     # Sidebar Navigation
-│   ├── LoginPage.jsx       # Passwort Login
+│   ├── LoginPage.jsx       # Login (E-Mail + Passwort)
 │   ├── Dashboard.jsx       # Marker Übersicht
 │   ├── UploadPage.jsx      # Upload Flow (3 Schritte)
 │   └── QRPage.jsx          # QR Code Generator
@@ -70,5 +72,5 @@ src/
 └── lib/
     ├── supabase.js         # Supabase Client + Storage Helpers
     ├── markers.js          # CRUD für Marker
-    └── auth.js             # Passwort Auth (sessionStorage)
+    └── auth.js             # Admin-Login über Supabase Auth
 ```

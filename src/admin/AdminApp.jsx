@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
-import { isAuthenticated } from '../lib/auth'
+import { getSession, onSessionChange } from '../lib/auth'
 import LoginPage from './LoginPage.jsx'
 import Dashboard from './Dashboard.jsx'
 import UploadPage from './UploadPage.jsx'
@@ -8,15 +8,15 @@ import QRPage from './QRPage.jsx'
 import AdminLayout from './AdminLayout.jsx'
 
 function ProtectedRoute({ children }) {
-  const [auth, setAuth] = useState(isAuthenticated())
+  const [session, setSession] = useState(undefined)   // undefined = still checking
 
   useEffect(() => {
-    const check = () => setAuth(isAuthenticated())
-    window.addEventListener('storage', check)
-    return () => window.removeEventListener('storage', check)
+    getSession().then(setSession)
+    return onSessionChange(setSession)
   }, [])
 
-  if (!auth) return <Navigate to="/admin/login" replace />
+  if (session === undefined) return null
+  if (!session) return <Navigate to="/admin/login" replace />
   return children
 }
 
