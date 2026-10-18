@@ -10,14 +10,24 @@ export async function getMarkers() {
   return data
 }
 
+function isGifFile(file) {
+  return file.type === 'image/gif' || file.name.endsWith('.gif')
+}
+
+// File extension matching the actual media format (MP4 used to be stored as .webm)
+function mediaExtension(file) {
+  if (isGifFile(file)) return 'gif'
+  const ext = file.name.split('.').pop().toLowerCase()
+  return ['mp4', 'webm', 'mov', 'm4v'].includes(ext) ? ext : 'mp4'
+}
+
 // Create a new marker entry
 export async function createMarker({ title, imageFile, videoFile, mindFile }) {
   const id = crypto.randomUUID()
-  const isGif = videoFile.type === 'image/gif' || videoFile.name.endsWith('.gif')
-  const videoExt = isGif ? 'gif' : 'webm'
+  const isGif = isGifFile(videoFile)
 
   const imagePath = `${id}/marker.jpg`
-  const videoPath = `${id}/video.${videoExt}`
+  const videoPath = `${id}/video.${mediaExtension(videoFile)}`
   const mindPath = `${id}/target.mind`
 
   await Promise.all([
@@ -82,9 +92,9 @@ export async function updateMarkerTitle(id, title) {
 
 // Replace video/GIF for an existing marker
 export async function replaceMarkerVideo(marker, newVideoFile) {
-  const isGif = newVideoFile.type === 'image/gif' || newVideoFile.name.endsWith('.gif')
-  const videoExt = isGif ? 'gif' : (newVideoFile.name.endsWith('.mp4') ? 'mp4' : 'webm')
-  const videoPath = `${marker.id}/video.${videoExt}`
+  const isGif = isGifFile(newVideoFile)
+  // New file name per replacement, so cached copies of the old video can never be served
+  const videoPath = `${marker.id}/video-${Date.now()}.${mediaExtension(newVideoFile)}`
 
   // Delete old video file
   await deleteFile(BUCKETS.VIDEOS, marker.video_path)

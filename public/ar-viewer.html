@@ -9,6 +9,7 @@
   <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/omggif@1.0.10/omggif.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@msgpack/msgpack@2.8.0/dist.es5+umd/msgpack.min.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; background: #2300FB; overflow: hidden; font-family: 'Futura', 'Century Gothic', 'Trebuchet MS', system-ui, sans-serif; }
@@ -114,6 +115,12 @@
     #ms-label { color: rgba(255,255,255,0.55); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
 
     #debug { display: none; }
+    /* ?debug in the URL shows the log on the phone */
+    #debug.on {
+      display: block; position: fixed; top: env(safe-area-inset-top, 0px); left: 0; right: 0; z-index: 400;
+      max-height: 30vh; overflow-y: auto; padding: 6px 10px; pointer-events: none;
+      background: rgba(0,0,0,0.6); color: #7dffa0; font: 10px/1.4 ui-monospace, Menlo, monospace;
+    }
 
 /* ── Controls ── */
     #controls {
@@ -184,9 +191,47 @@ function log(msg) {
 const params       = new URLSearchParams(location.search)
 const SUPABASE_URL = params.get('u')
 const SUPABASE_KEY = params.get('k')
+if (params.has('debug')) debugEl.classList.add('on')
+
+// Tuning — defaults are meant for iPhones; every value can be overridden in the URL
+// for testing on the device, e.g. ar-viewer.html?…&debug&pmin=0.8&rbeta=5
+function numParam(name, fallback) {
+  const v = parseFloat(params.get(name))
+  return Number.isFinite(v) ? v : fallback
+}
+const TUNE = {
+  posMinCutoff: numParam('pmin', 1.0),   // Hz – position smoothing while the phone is still (lower = calmer)
+  posBeta:      numParam('pbeta', 8.0),  // how fast position catches up when moving (per marker width/s)
+  rotMinCutoff: numParam('rmin', 1.0),   // Hz – rotation smoothing while still
+  rotBeta:      numParam('rbeta', 5.0),  // how fast rotation catches up when turning (per rad/s)
+  camHeight:    numParam('cam', 720),    // requested camera resolution (short side); 0 = browser default
+  maxTrack:     numParam('track', 1),    // markers tracked at once; >1 makes MindAR run detection every frame
+  warmup:       numParam('warm', 3),     // tracked frames before an overlay appears
+  miss:         numParam('miss', 5),     // lost frames before an overlay disappears
+  prefetchMB:   numParam('prefetch', 60) // media downloaded in the background once AR runs
+}
+const MIND_VERSION   = 2      // .mind format written by mind-ar 1.2.5
+const FADE_IN_S      = 0.15
+const FADE_OUT_S     = 0.25
+const PAUSE_GRACE_MS = 3000   // media keeps running this long after a marker is lost
+
+// Without a size Safari delivers 640×480 — few pixels per image feature, so weaker
+// detection and a noisier pose. MindAR itself only asks for the back camera.
+if (TUNE.camHeight > 0 && navigator.mediaDevices?.getUserMedia) {
+  const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+  navigator.mediaDevices.getUserMedia = (constraints) => {
+    const video = constraints?.video
+    if (video && typeof video === 'object' && !video.width && !video.height) {
+      constraints = { ...constraints, video: { ...video,
+        width:  { ideal: Math.round(TUNE.camHeight * 16 / 9) },
+        height: { ideal: TUNE.camHeight },
+      } }
+    }
+    return getUserMedia(constraints)
+  }
+}
 
 const ui          = document.getElementById('ui')
-const spinner     = document.getElementById('spinner')
 const statusText  = document.getElementById('status-text')
 const statusSub   = document.getElementById('status-sub')
 const startBtn    = document.getElementById('start-btn')
@@ -207,7 +252,10 @@ let muted    = true
 
 function setStatus(marker, state) {
   if (!marker || state === 'hidden') { mediaStatus.classList.remove('visible'); return }
-  msThumb.src         = marker.image_url || ''
+  // The thumbnail is the full-size marker image (up to 5 MB) — load it only once the
+  // media plays, so it doesn't compete with the video for bandwidth.
+  if (state === 'playing') msThumb.src = marker.image_url || ''
+  else msThumb.removeAttribute('src')
   msTitle.textContent = marker.title || 'Bild erkannt'
   msDot.className     = state === 'playing' ? 'green' : 'pulse'
   msLabel.textContent = state === 'loading' ? 'Lädt…' : state === 'playing' ? 'Wird abgespielt' : 'Erkannt'
@@ -234,7 +282,6 @@ function startLoadingAnimation(markerCount) {
 
   const ctx = canvas.getContext('2d')
   let t = 0
-  _animProgress = 0
 
   // ── Rotation helpers ──────────────────────────────────────
   function rotY(x, y, z, a) {
@@ -395,37 +442,261 @@ async function fetchMarkers() {
   return res.json()
 }
 
-async function compileMindFile(markers) {
-  log('Lade MindAR Compiler...')
-  statusText.textContent = 'AR wird vorbereitet...'
+/* ── AR targets (.mind) ──
+   Every marker ships its own precompiled .mind file. They are fetched in parallel as
+   soon as the page opens (while the visitor is still on the start screen), kept in the
+   Cache API for repeat visits, and merged into the single multi-target file MindAR
+   expects. Merging only needs msgpack — not the 2 MB MindAR compiler bundle. */
+const MIND_CACHE = 'ar-mind-v1'
 
-  // Dynamically import MindAR compiler (only needed for its (de)serialization helpers —
-  // each marker already ships a precompiled .mind file from the admin upload step)
-  const mod = await import('https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image.prod.js')
-  const Compiler = mod.Compiler || mod.default?.Compiler
-  if (!Compiler) throw new Error('Compiler nicht gefunden')
-  log('Compiler geladen')
+async function openMindCache() {
+  try { return await caches.open(MIND_CACHE) } catch { return null }
+}
 
-  // Fetch each marker's precompiled .mind file and merge them into one
-  // multi-target buffer — no feature-extraction/recompilation at runtime.
-  statusText.textContent = 'AR-Targets werden geladen...'
-  const compiler = new Compiler()
-  let combined = []
-  for (let i = 0; i < markers.length; i++) {
-    const res = await fetch(markers[i].mind_url)
-    if (!res.ok) throw new Error(`Target ${i} Fehler: ${res.status}`)
-    const buf = await res.arrayBuffer()
-    combined = combined.concat(compiler.importData(buf))
-    setAnimProgress((i + 1) / markers.length)
-    log(`Target ${i + 1}/${markers.length} geladen`)
+async function fetchMind(cache, url) {
+  const hit = cache && await cache.match(url).catch(() => null)
+  if (hit) return hit.arrayBuffer()
+  const res = await fetch(url)
+  if (!res.ok) throw new Error('HTTP ' + res.status)
+  // A marker's .mind file never changes (a new upload gets a new id/path)
+  if (cache) cache.put(url, res.clone()).catch(() => {})
+  return res.arrayBuffer()
+}
+
+async function loadTargets(markers) {
+  const cache = await openMindCache()
+  let done = 0
+  const contents = await Promise.all(markers.map(m =>
+    fetchMind(cache, m.mind_url)
+      .then(buf => MessagePack.decode(new Uint8Array(buf)))
+      .catch(e => { log(`Target „${m.title}" Fehler: ${e.message}`); return null })
+      .finally(() => setAnimProgress(++done / markers.length))
+  ))
+
+  // Keep marker ↔ targetIndex aligned: a broken or outdated file drops only its own
+  // marker instead of shifting every later index onto the wrong target.
+  const usable = [], dataList = []
+  contents.forEach((content, i) => {
+    if (content && content.v === MIND_VERSION && content.dataList?.length === 1) {
+      usable.push(markers[i])
+      dataList.push(content.dataList[0])
+    } else if (content) {
+      log(`Target „${markers[i].title}" übersprungen (v=${content.v}, targets=${content.dataList?.length})`)
+    }
+  })
+  if (!usable.length) throw new Error('Keine AR-Targets verfügbar')
+
+  // Forget cached files of markers that were deleted or deactivated meanwhile
+  if (cache) {
+    const keep = new Set(markers.map(m => m.mind_url))
+    cache.keys().then(reqs => reqs.forEach(r => { if (!keep.has(r.url)) cache.delete(r) })).catch(() => {})
   }
-  compiler.data = combined
 
-  const buffer = await compiler.exportData()
-  const blob = new Blob([buffer])
-  const url = URL.createObjectURL(blob)
-  log('Targets zusammengeführt')
-  return url
+  log(`${usable.length}/${markers.length} Targets zusammengeführt`)
+  return {
+    markers: usable,
+    sizes: dataList.map(d => [d.targetImage.width, d.targetImage.height]),
+    mindUrl: URL.createObjectURL(new Blob([MessagePack.encode({ v: MIND_VERSION, dataList })])),
+  }
+}
+
+/* ── Media prefetch ──
+   Once AR is running, overlay media is downloaded in the background — smallest file
+   first, one at a time, up to TUNE.prefetchMB — so a recognised marker plays from
+   memory instead of streaming. A marker found before its file is in memory gets the
+   bandwidth: background downloads pause until its media is playing. */
+const mediaBlobs = new Map()        // url → Blob (survives AR restarts)
+const mediaObjectUrls = new Map()   // url → blob: URL
+
+function localMediaUrl(url) {
+  if (!mediaBlobs.has(url)) return null
+  if (!mediaObjectUrls.has(url)) mediaObjectUrls.set(url, URL.createObjectURL(mediaBlobs.get(url)))
+  return mediaObjectUrls.get(url)
+}
+
+const prefetcher = {
+  gen: 0, queue: [], ctrl: null, holds: new Set(), streamed: new Set(), wake: null, onReady: null,
+
+  async start(urls, onReady) {
+    const gen = ++this.gen
+    this.onReady = onReady
+    const pending = urls.filter(u => !mediaBlobs.has(u) && !this.streamed.has(u))
+    const sizes = await Promise.all(pending.map(u =>
+      fetch(u, { method: 'HEAD' }).then(r => +r.headers.get('content-length') || 0).catch(() => 0)))
+    if (gen !== this.gen) return
+    let budget = TUNE.prefetchMB * 1048576
+    this.queue = pending.map((url, i) => ({ url, size: sizes[i] }))
+      .filter(it => it.size > 0 && !this.streamed.has(it.url))
+      .sort((a, b) => a.size - b.size)
+      .filter(it => (budget -= it.size) >= 0)
+    log(`Vorladen: ${this.queue.length} Dateien, ${(this.queue.reduce((s, it) => s + it.size, 0) / 1048576).toFixed(1)} MB`)
+    this.loop(gen)
+  },
+
+  async loop(gen) {
+    while (gen === this.gen && this.queue.length) {
+      if (this.holds.size) { await new Promise(r => { this.wake = r }); continue }
+      const item = this.queue.shift()
+      if (mediaBlobs.has(item.url)) continue
+      this.ctrl = new AbortController()
+      try {
+        const res = await fetch(item.url, { signal: this.ctrl.signal })
+        if (!res.ok) throw new Error('HTTP ' + res.status)
+        const blob = await res.blob()
+        if (gen !== this.gen) return
+        mediaBlobs.set(item.url, blob)
+        log(`Vorgeladen: ${(blob.size / 1048576).toFixed(1)} MB`)
+        this.onReady?.(item.url)
+      } catch (e) {
+        if (e.name !== 'AbortError') log('Vorladen fehlgeschlagen: ' + e.message)
+        else if (gen === this.gen && !this.streamed.has(item.url)) this.queue.unshift(item)   // retry later
+      }
+      this.ctrl = null
+    }
+  },
+
+  // A marker was found whose media isn't in memory: stop background downloads
+  // (including this file's — the player fetches it directly) until release().
+  hold(url) {
+    this.holds.add(url)
+    this.streamed.add(url)   // already being fetched by its player — never download it twice
+    this.queue = this.queue.filter(it => it.url !== url)
+    if (this.ctrl) this.ctrl.abort()
+    setTimeout(() => this.release(url), 15000)   // never block the queue for good
+  },
+
+  release(url) {
+    if (!this.holds.delete(url) || this.holds.size || !this.wake) return
+    const wake = this.wake
+    this.wake = null
+    wake()
+  },
+
+  stop() {
+    this.gen++
+    this.queue = []
+    this.holds.clear()
+    this.streamed.clear()
+    if (this.ctrl) this.ctrl.abort()
+    if (this.wake) { const wake = this.wake; this.wake = null; wake() }
+  },
+}
+
+/* ── Pose smoothing ──
+   MindAR's built-in One-Euro filter runs on the 16 entries of the pose matrix one by
+   one. Tuned strongly (as it was) the rotation entries lag seconds behind the position,
+   so the overlay trails, skews and sits off the picture. That filter is switched off in
+   buildScene(); this component smooths position, rotation and scale as such instead —
+   calm while the phone is still, close behind when it moves. It runs at display rate,
+   interpolating between the slower camera-frame updates, and fades the overlay in and
+   out instead of letting it blink. */
+function smoothingFactor(dt, cutoffHz) {
+  const r = 2 * Math.PI * cutoffHz * dt
+  return r / (r + 1)
+}
+
+AFRAME.registerComponent('smooth-pose', {
+  schema: { target: { type: 'selector' } },
+
+  init() {
+    const { Vector3, Quaternion } = THREE
+    this.raw  = { pos: new Vector3(), quat: new Quaternion(), scale: new Vector3() }
+    this.cur  = { pos: new Vector3(), quat: new Quaternion(), scale: new Vector3() }
+    this.prev = { pos: new Vector3(), quat: new Quaternion(), t: 0 }
+    this.lastMatrix = null
+    this.tracked  = false
+    this.snap     = true
+    this.speed    = 0   // marker widths per second
+    this.angSpeed = 0   // radians per second
+    this.presence = 0   // 0…1 fade
+    this.el.object3D.matrixAutoUpdate = false
+    this.el.object3D.visible = false
+  },
+
+  sample(time) {
+    this.data.target.object3D.matrix.decompose(this.raw.pos, this.raw.quat, this.raw.scale)
+    if (!this.tracked) {
+      this.tracked = true
+      this.snap = true
+      this.speed = this.angSpeed = 0
+    } else {
+      const dt = (time - this.prev.t) / 1000
+      if (dt > 0) {
+        const unit = this.raw.scale.x || 1   // camera-space length of one marker width
+        const moved = this.raw.pos.distanceTo(this.prev.pos) / unit
+        if (moved > 0.5) this.snap = true     // re-detected elsewhere: jump, don't glide
+        const a = smoothingFactor(dt, 1)
+        this.speed    += a * (moved / dt - this.speed)
+        this.angSpeed += a * (this.raw.quat.angleTo(this.prev.quat) / dt - this.angSpeed)
+      }
+    }
+    this.prev.pos.copy(this.raw.pos)
+    this.prev.quat.copy(this.raw.quat)
+    this.prev.t = time
+  },
+
+  tick(time, delta) {
+    const src = this.data.target.object3D
+    const obj = this.el.object3D
+    const dt = Math.min(delta || 16, 100) / 1000
+
+    if (!src.visible) this.tracked = false
+    // MindAR assigns a fresh matrix object for every processed camera frame
+    else if (src.matrix !== this.lastMatrix) { this.lastMatrix = src.matrix; this.sample(time) }
+
+    if (this.tracked) {
+      if (this.snap) {
+        this.cur.pos.copy(this.raw.pos)
+        this.cur.quat.copy(this.raw.quat)
+        this.cur.scale.copy(this.raw.scale)
+        this.snap = false
+      } else {
+        const ap = smoothingFactor(dt, TUNE.posMinCutoff + TUNE.posBeta * this.speed)
+        const ar = smoothingFactor(dt, TUNE.rotMinCutoff + TUNE.rotBeta * this.angSpeed)
+        this.cur.pos.lerp(this.raw.pos, ap)
+        this.cur.scale.lerp(this.raw.scale, ap)
+        this.cur.quat.slerp(this.raw.quat, ar)
+      }
+      obj.matrix.compose(this.cur.pos, this.cur.quat, this.cur.scale)
+      obj.matrixWorldNeedsUpdate = true
+      this.presence = Math.min(1, this.presence + dt / FADE_IN_S)
+    } else {
+      this.presence = Math.max(0, this.presence - dt / FADE_OUT_S)   // fades where it was last seen
+    }
+
+    obj.visible = this.presence > 0
+    const mesh = this.el.firstElementChild?.getObject3D('mesh')
+    if (mesh) mesh.material.opacity = this.el.revealed ? this.presence : 0
+  },
+})
+
+// Scale a texture like CSS `object-fit: cover`: the media fills exactly the marker
+// image; whatever doesn't fit is cropped instead of distorting the media.
+function coverTexture(tex, mediaW, mediaH, planeW, planeH) {
+  const media = mediaW / mediaH, plane = planeW / planeH
+  tex.repeat.set(1, 1)
+  tex.offset.set(0, 0)
+  if (media > plane) { tex.repeat.x = plane / media; tex.offset.x = (1 - tex.repeat.x) / 2 }
+  else               { tex.repeat.y = media / plane; tex.offset.y = (1 - tex.repeat.y) / 2 }
+}
+
+let statusMarker = null
+
+function onMarkerFound(marker, ready) {
+  hint.style.opacity = '0'
+  statusMarker = marker
+  setStatus(marker, ready ? 'playing' : 'loading')
+}
+
+function onMarkerLost(marker) {
+  if (statusMarker !== marker) return
+  statusMarker = null
+  hint.style.opacity = '1'
+  setStatus(null, 'hidden')
+}
+
+function onMediaPlaying(marker) {
+  if (statusMarker === marker) setStatus(marker, 'playing')
 }
 
 async function init() {
@@ -435,13 +706,17 @@ async function init() {
   statusText.style.display = 'none'
   statusSub.style.display = 'none'
   startLoadingAnimation(1)
-  statusText.textContent = 'Marker werden geladen...'
   let markers
   try { markers = await fetchMarkers() }
   catch(e) { stopLoadingAnimation(); showError('Verbindung fehlgeschlagen: ' + e.message); return }
   if (!markers.length) { showError('Keine aktiven Marker gefunden.'); return }
   log(`${markers.length} Marker geladen`)
   markers.forEach((m,i) => log(`[${i}] ${m.media_type} ${m.title}`))
+
+  // Start loading the AR targets right away — usually they are ready by the time
+  // the visitor taps start.
+  let targetsPromise = loadTargets(markers)
+  targetsPromise.catch(() => {})
 
   // Stop initial loading animation, show ready state
   stopLoadingAnimation()
@@ -454,6 +729,7 @@ async function init() {
 
   startBtn.onclick = async () => {
     startBtn.style.display = 'none'
+    errorMsg.style.display = 'none'
     document.getElementById('ui-logo').style.display = 'none'
     statusText.style.display = 'none'
     statusSub.style.display = 'none'
@@ -462,26 +738,30 @@ async function init() {
     startLoadingAnimation(markers.length)
 
     try {
-      const mindUrl = await compileMindFile(markers)
+      const targets = await targetsPromise
       stopLoadingAnimation()
       ui.classList.add('hidden')
-      buildScene(markers, mindUrl)
+      buildScene(targets)
     } catch(e) {
       stopLoadingAnimation()
       showError('Fehler: ' + e.message)
-      log('compile error: ' + e.message)
+      log('target error: ' + e.message)
+      // allow a retry
+      targetsPromise = loadTargets(markers)
+      targetsPromise.catch(() => {})
+      startBtn.style.display = 'block'
     }
   }
 }
 
-function buildScene(markers, mindUrl) {
-  log(`mindUrl: ${mindUrl}`)
+function buildScene({ markers, sizes, mindUrl }) {
   log(`markers count: ${markers.length}`)
-  markers.forEach((m,i) => log(`marker[${i}]: type=${m.media_type}`))
 
   scene = document.createElement('a-scene')
   scene.setAttribute('mindar-image',
-    `imageTargetSrc: ${mindUrl}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; filterMinCF: 0.0001; filterBeta: 0.1; warmupTolerance: 10; missTolerance: 50; maxTrack: 2`)
+    `imageTargetSrc: ${mindUrl}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; ` +
+    // filterMinCF 10 + filterBeta 0 = MindAR's own filter effectively off (smooth-pose takes over)
+    `filterMinCF: 10; filterBeta: 0; warmupTolerance: ${TUNE.warmup}; missTolerance: ${TUNE.miss}; maxTrack: ${TUNE.maxTrack}`)
   scene.setAttribute('color-space', 'sRGB')
   scene.setAttribute('renderer', 'colorManagement: true; physicallyCorrectLights: true; alpha: true')
   scene.setAttribute('background', 'transparent: true')
@@ -493,182 +773,32 @@ function buildScene(markers, mindUrl) {
   const assets = document.createElement('a-assets')
   assets.setAttribute('timeout', '30000')
 
+  let overlays = []
+
   markers.forEach((marker, index) => {
-    const isGif = marker.media_type === 'gif' || (marker.video_url || '').endsWith('.gif')
-    const id    = `ar-media-${index}`
+    const isGif  = marker.media_type === 'gif' || (marker.video_url || '').endsWith('.gif')
+    const [w, h] = sizes[index]
+    const planeH = h / w   // MindAR target space: 1 unit = marker width, origin = image centre
 
     const target = document.createElement('a-entity')
+    target.id = `ar-target-${index}`
     target.setAttribute('mindar-image-target', `targetIndex: ${index}`)
-
-    if (isGif) {
-      const plane = document.createElement('a-plane')
-      plane.setAttribute('width', '1')
-      plane.setAttribute('height', '1')
-      plane.setAttribute('position', '0 0 0')
-      plane.setAttribute('material', 'shader:flat;transparent:true;opacity:0;side:double')
-      target.appendChild(plane)
-
-      let started = false
-
-      const startAnim = async () => {
-        if (started) return
-        const mesh = plane.getObject3D('mesh')
-        if (!mesh) { setTimeout(startAnim, 100); return }
-        started = true
-
-        try {
-          // Fetch GIF binary and decode with omggif
-          const resp = await fetch(marker.video_url)
-          const buf  = await resp.arrayBuffer()
-          // omggif exports GifReader directly (not as omggif.GifReader)
-          const GifReaderClass = (typeof GifReader !== 'undefined') ? GifReader
-                               : (typeof omggif !== 'undefined' && omggif.GifReader) ? omggif.GifReader
-                               : null
-          log(`GifReader=${typeof GifReader} omggif=${typeof omggif}`)
-          if (!GifReaderClass) throw new Error('GIF library not loaded')
-          const reader = new GifReaderClass(new Uint8Array(buf))
-          const w = reader.width, h = reader.height
-          const nFrames = reader.numFrames()
-          log(`gif frames=${nFrames} ${w}x${h}`)
-
-          plane.setAttribute('height', String(h / w))
-
-          const canvas = document.createElement('canvas')
-          canvas.width = w; canvas.height = h
-          const ctx = canvas.getContext('2d')
-
-          const tex = new THREE.CanvasTexture(canvas)
-          tex.colorSpace = THREE.SRGBColorSpace
-          mesh.material = new THREE.MeshBasicMaterial({
-            map: tex, transparent: true, alphaTest: 0.01,
-            side: THREE.DoubleSide, depthWrite: false,
-            toneMapped: false
-          })
-
-          // Pre-decode all frames
-          const frames = []
-          for (let i = 0; i < nFrames; i++) {
-            const info = reader.frameInfo(i)
-            const rgba = new Uint8ClampedArray(w * h * 4)
-            reader.decodeAndBlitFrameRGBA(i, rgba)
-            frames.push({ data: rgba, delay: (info.delay || 10) * 10 })
-          }
-
-          let fi = 0
-          const drawNext = () => {
-            const f = frames[fi % frames.length]
-            ctx.putImageData(new ImageData(f.data, w, h), 0, 0)
-            tex.needsUpdate = true
-            fi++
-            setTimeout(drawNext, f.delay)
-          }
-          drawNext()
-
-        } catch(e) {
-          log('gif err:' + e.message)
-        }
-      }
-
-      target.addEventListener('targetFound', () => {
-        log(`🎯 targetFound[${index}] gif`)
-        hint.style.opacity = '0'
-        setStatus(marker, 'playing')
-        startAnim()
-      })
-      target.addEventListener('targetLost', () => {
-        log(`targetLost[${index}]`)
-        hint.style.opacity = '1'; setStatus(marker, 'hidden')
-      })
-
-    } else {
-      // Use Three.js VideoTexture directly (more reliable on iOS than a-video)
-      const plane = document.createElement('a-plane')
-      plane.setAttribute('width', '1')
-      plane.setAttribute('height', '1')
-      plane.setAttribute('position', '0 0 0')
-      plane.setAttribute('material', 'shader:flat;transparent:true;opacity:0;side:double')
-      target.appendChild(plane)
-
-      const video = document.createElement('video')
-      video.id = `ar-vid-${index}`   // keep fixCameraSize()'s `video:not([id])` off our AR videos
-      video.muted = true
-      video.loop = true
-      video.playsInline = true
-      video.setAttribute('playsinline', '')
-      video.setAttribute('webkit-playsinline', '')
-      video.setAttribute('muted', '')
-      video.crossOrigin = 'anonymous'
-      // Preload only headers/dimensions (cheap) so the target is warm and sized
-      // ahead of time — full media data streams in on targetFound. Avoids both the
-      // cold-start delay of preload=none and the OOM of decoding all videos at once.
-      video.preload = 'metadata'
-      video.src = marker.video_url
-      // iOS Safari only decodes frames into a WebGL texture when the <video> is in
-      // the DOM, so keep it attached but visually hidden.
-      video.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;'
-      document.body.appendChild(video)
-      videoEls.push(video)
-
-      let videoReady = false
-
-      video.addEventListener('loadedmetadata', () => {
-        log(`video meta: ${video.videoWidth}x${video.videoHeight}`)
-        if (video.videoWidth && video.videoHeight)
-          plane.setAttribute('height', String(video.videoHeight / video.videoWidth))
-      }, { once: true })
-
-      const applyVideoTexture = () => {
-        const mesh = plane.getObject3D('mesh')
-        if (!mesh) { setTimeout(applyVideoTexture, 100); return }
-        const tex = new THREE.VideoTexture(video)
-        tex.colorSpace = THREE.SRGBColorSpace
-        mesh.material = new THREE.MeshBasicMaterial({
-          map: tex, transparent: true, side: THREE.DoubleSide,
-          depthWrite: false, toneMapped: false
-        })
-        videoReady = true
-        log(`video texture applied`)
-      }
-
-      const revealVideo = () => {
-        const mesh = plane.getObject3D('mesh')
-        if (mesh) mesh.material.opacity = 1
-        setStatus(marker, 'playing')
-      }
-
-      // Attempt playback; if it rejects because data isn't buffered yet,
-      // retry as soon as the browser reports it can play.
-      const startPlayback = () => {
-        video.play()
-          .then(() => { log(`video playing`); revealVideo() })
-          .catch(e => {
-            log('play retry (' + e.message + ')')
-            video.addEventListener('canplay', () => {
-              video.play().then(revealVideo).catch(err => log('play fail:' + err.message))
-            }, { once: true })
-          })
-      }
-      // Once frames actually start rendering, make sure the plane is visible.
-      video.addEventListener('playing', revealVideo)
-
-      target.addEventListener('targetFound', () => {
-        log(`🎯 targetFound[${index}] video`)
-        hint.style.opacity = '0'
-        setStatus(marker, 'loading')
-        if (!videoReady) applyVideoTexture()
-        startPlayback()
-      })
-      target.addEventListener('targetLost', () => {
-        log(`targetLost[${index}]`)
-        video.pause()
-        const mesh = plane.getObject3D('mesh')
-        if (mesh) mesh.material.opacity = 0
-        hint.style.opacity = '1'
-        setStatus(marker, 'hidden')
-      })
-    }
-
     scene.appendChild(target)
+
+    // The overlay lives outside the MindAR anchor so smooth-pose can place it
+    const content = document.createElement('a-entity')
+    content.setAttribute('smooth-pose', `target: #ar-target-${index}`)
+    const plane = document.createElement('a-plane')
+    plane.setAttribute('width', '1')
+    plane.setAttribute('height', String(planeH))
+    plane.setAttribute('position', '0 0 0')
+    plane.setAttribute('material', 'shader:flat;transparent:true;opacity:0;side:double')
+    content.appendChild(plane)
+    scene.appendChild(content)
+
+    overlays.push(isGif
+      ? setupGifOverlay(marker, index, target, content, plane, planeH)
+      : setupVideoOverlay(marker, index, target, content, plane, planeH))
   })
 
   scene.appendChild(assets)
@@ -678,10 +808,14 @@ function buildScene(markers, mindUrl) {
   document.body.appendChild(scene)
 
   scene.addEventListener('arReady', () => {
+    if (!scene) return
     hint.style.display = 'flex'; controls.style.display = 'flex'
-    log(`✅ arReady videos=${videoEls.length}`)
+    const camVideo = scene.systems['mindar-image-system'].video
+    log(`✅ arReady – Kamera ${camVideo.videoWidth}x${camVideo.videoHeight}, videos=${videoEls.length}`)
     fixCameraSize()
-    // Videos load & play lazily on targetFound — never play all at once (mobile OOM crash)
+    // Media plays only on targetFound (never all at once — mobile OOM crash), but is
+    // downloaded in the background now so it starts instantly.
+    prefetcher.start(markers.map(m => m.video_url), url => overlays.forEach(o => o.onMediaReady(url)))
   })
   scene.addEventListener('arError', (e) => {
     log(`❌ arError: ${JSON.stringify(e.detail)}`)
@@ -696,13 +830,227 @@ function buildScene(markers, mindUrl) {
     muteBtn.textContent = muted ? '🔇' : '🔊'
   }
   stopBtn.onclick = () => {
+    prefetcher.stop()
+    overlays.forEach(o => o.stop()); overlays = []
     if (scene) { scene.remove(); scene = null }
-    videoEls.forEach(v => v.pause()); videoEls = []
+    videoEls = []
+    muted = true; muteBtn.textContent = '🔇'
+    statusMarker = null
     hint.style.display = 'none'; controls.style.display = 'none'
     setStatus(null, 'hidden'); ui.classList.remove('hidden')
-    spinner.style.display = 'none'; startBtn.style.display = 'block'
-    statusText.textContent = 'AR Home Gallery'
+    document.getElementById('ui-logo').style.display = 'block'
+    statusText.style.display = 'block'
+    statusSub.style.display = 'block'
+    statusText.textContent = 'SVN AR Gallery'
+    startBtn.style.display = 'block'
   }
+}
+
+function setupVideoOverlay(marker, index, target, content, plane, planeH) {
+  const url = marker.video_url
+  // Use Three.js VideoTexture directly (more reliable on iOS than a-video)
+  const video = document.createElement('video')
+  video.id = `ar-vid-${index}`   // keep fixCameraSize()'s `video:not([id])` off our AR videos
+  video.muted = true
+  video.loop = true
+  video.playsInline = true
+  video.setAttribute('playsinline', '')
+  video.setAttribute('webkit-playsinline', '')
+  video.setAttribute('muted', '')
+  video.crossOrigin = 'anonymous'
+  // Only headers/dimensions until the marker is found or the file is in memory —
+  // decoding every video up front crashed iOS Safari.
+  video.preload = 'metadata'
+  video.src = localMediaUrl(url) || url
+  // iOS Safari only decodes frames into a WebGL texture when the <video> is in
+  // the DOM, so keep it attached but visually hidden.
+  video.style.cssText = 'position:absolute;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;'
+  document.body.appendChild(video)
+  videoEls.push(video)
+
+  let texture = null, active = false, pauseTimer = null
+
+  const applyVideoTexture = () => {
+    const mesh = plane.getObject3D('mesh')
+    if (!mesh) { setTimeout(applyVideoTexture, 100); return }
+    texture = new THREE.VideoTexture(video)
+    texture.colorSpace = THREE.SRGBColorSpace
+    if (video.videoWidth) coverTexture(texture, video.videoWidth, video.videoHeight, 1, planeH)
+    mesh.material = new THREE.MeshBasicMaterial({
+      map: texture, transparent: true, opacity: 0, side: THREE.DoubleSide,
+      depthWrite: false, toneMapped: false
+    })
+    log(`video texture applied`)
+  }
+
+  video.addEventListener('loadedmetadata', () => {
+    log(`video meta: ${video.videoWidth}x${video.videoHeight}`)
+    if (texture) coverTexture(texture, video.videoWidth, video.videoHeight, 1, planeH)
+  })
+
+  // Attempt playback; if it rejects because data isn't buffered yet,
+  // retry as soon as the browser reports it can play.
+  const startPlayback = () => {
+    video.play().catch(e => {
+      log('play retry (' + e.message + ')')
+      video.addEventListener('canplay', () => {
+        if (active) video.play().catch(err => log('play fail:' + err.message))
+      }, { once: true })
+    })
+  }
+  // Once frames actually render, the overlay may become visible
+  video.addEventListener('playing', () => {
+    log(`video playing [${index}]`)
+    content.revealed = true
+    prefetcher.release(url)
+    onMediaPlaying(marker)
+  })
+
+  target.addEventListener('targetFound', () => {
+    log(`🎯 targetFound[${index}] video`)
+    active = true
+    clearTimeout(pauseTimer)
+    onMarkerFound(marker, content.revealed)
+    if (!texture) applyVideoTexture()
+    if (!mediaBlobs.has(url)) prefetcher.hold(url)
+    startPlayback()
+  })
+  target.addEventListener('targetLost', () => {
+    log(`targetLost[${index}]`)
+    active = false
+    onMarkerLost(marker)
+    // Keep playing briefly so a quick re-find continues seamlessly
+    pauseTimer = setTimeout(() => video.pause(), PAUSE_GRACE_MS)
+  })
+
+  return {
+    // Switch to the in-memory copy once downloaded — only while idle, so playback
+    // is never interrupted.
+    onMediaReady(readyUrl) {
+      if (readyUrl !== url || active || !video.paused) return
+      content.revealed = false
+      video.src = localMediaUrl(url)
+      video.preload = 'auto'
+    },
+    stop() {
+      clearTimeout(pauseTimer)
+      video.pause()
+      video.remove()
+    },
+  }
+}
+
+function setupGifOverlay(marker, index, target, content, plane, planeH) {
+  const url = marker.video_url
+  let gif = null, loading = false, active = false, stopped = false, pauseTimer = null
+
+  async function loadGif() {
+    loading = true
+    try {
+      let blob = mediaBlobs.get(url)
+      if (!blob) {
+        prefetcher.hold(url)
+        const res = await fetch(url)
+        if (!res.ok) throw new Error('HTTP ' + res.status)
+        blob = await res.blob()
+      }
+      if (stopped) return
+      // omggif exports GifReader directly (not as omggif.GifReader)
+      const GifReaderClass = (typeof GifReader !== 'undefined') ? GifReader
+                           : (typeof omggif !== 'undefined' && omggif.GifReader) ? omggif.GifReader
+                           : null
+      if (!GifReaderClass) throw new Error('GIF library not loaded')
+      const reader = new GifReaderClass(new Uint8Array(await blob.arrayBuffer()))
+      mediaBlobs.delete(url)   // the reader holds its own copy
+      const w = reader.width, h = reader.height
+      log(`gif frames=${reader.numFrames()} ${w}x${h}`)
+
+      const canvas = document.createElement('canvas')
+      canvas.width = w; canvas.height = h
+      const pixels = new Uint8ClampedArray(w * h * 4)
+      const tex = new THREE.CanvasTexture(canvas)
+      tex.colorSpace = THREE.SRGBColorSpace
+      coverTexture(tex, w, h, 1, planeH)
+      plane.getObject3D('mesh').material = new THREE.MeshBasicMaterial({
+        map: tex, transparent: true, opacity: 0, alphaTest: 0.01,
+        side: THREE.DoubleSide, depthWrite: false, toneMapped: false
+      })
+      gif = { reader, w, pixels, imageData: new ImageData(pixels, w, h), ctx: canvas.getContext('2d'),
+              tex, frame: 0, saved: null, timer: null }
+      if (active) runGif()
+    } catch(e) {
+      log('gif err:' + e.message)
+    } finally {
+      loading = false
+      prefetcher.release(url)
+    }
+  }
+
+  // Frames are decoded one at a time onto a persistent buffer (honouring GIF disposal)
+  // instead of pre-decoding the whole animation — a 40 MB GIF expands to hundreds of
+  // MB of RGBA frames, which made iOS slow or crash.
+  function drawNextFrame() {
+    const { reader, pixels, w } = gif
+    const i = gif.frame % reader.numFrames()
+    if (i === 0) {
+      pixels.fill(0)
+      gif.saved = null
+    } else {
+      const prev = reader.frameInfo(i - 1)
+      if (prev.disposal === 2) clearFrameRect(pixels, w, reader.height, prev)
+      else if (prev.disposal === 3 && gif.saved) pixels.set(gif.saved)
+    }
+    const info = reader.frameInfo(i)
+    if (info.disposal === 3) gif.saved = pixels.slice()
+    reader.decodeAndBlitFrameRGBA(i, pixels)
+    gif.ctx.putImageData(gif.imageData, 0, 0)
+    gif.tex.needsUpdate = true
+    gif.frame = i + 1
+    return info.delay > 1 ? info.delay * 10 : 100   // like browsers: ≤ 10 ms means 100 ms
+  }
+
+  function runGif() {
+    if (!gif || gif.timer) return
+    const step = () => {
+      const delay = drawNextFrame()
+      if (!content.revealed) { content.revealed = true; onMediaPlaying(marker) }
+      gif.timer = setTimeout(step, delay)
+    }
+    step()
+  }
+
+  function pauseGif() {
+    if (gif?.timer) { clearTimeout(gif.timer); gif.timer = null }
+  }
+
+  target.addEventListener('targetFound', () => {
+    log(`🎯 targetFound[${index}] gif`)
+    active = true
+    clearTimeout(pauseTimer)
+    onMarkerFound(marker, content.revealed)
+    if (gif) runGif()
+    else if (!loading) loadGif()
+  })
+  target.addEventListener('targetLost', () => {
+    log(`targetLost[${index}]`)
+    active = false
+    onMarkerLost(marker)
+    pauseTimer = setTimeout(pauseGif, PAUSE_GRACE_MS)
+  })
+
+  return {
+    onMediaReady() {},
+    stop() {
+      stopped = true
+      clearTimeout(pauseTimer)
+      pauseGif()
+    },
+  }
+}
+
+function clearFrameRect(pixels, width, height, { x, y, width: fw, height: fh }) {
+  const x1 = Math.min(x + fw, width), y1 = Math.min(y + fh, height)
+  for (let row = y; row < y1; row++) pixels.fill(0, (row * width + x) * 4, (row * width + x1) * 4)
 }
 
 function fixCameraSize() {
@@ -717,7 +1065,10 @@ function fixCameraSize() {
     document.querySelectorAll('body > div:not(#ui):not(#hint):not(#controls):not(#media-status):not(#debug)').forEach(el => {
       el.style.cssText = 'position:fixed!important;top:0!important;left:0!important;width:100%!important;height:100%!important;'
     })
-    // Tell A-Frame renderer to resize
+    // Re-sync MindAR's camera projection with the final layout, then resize the
+    // renderer — otherwise the overlay can sit slightly off the picture
+    const arSystem = scene?.systems?.['mindar-image-system']
+    if (arSystem?.controller) arSystem._resize()
     if (scene && scene.renderer) {
       scene.renderer.setSize(window.innerWidth, window.innerHeight)
     }

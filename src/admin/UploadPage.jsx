@@ -1,9 +1,39 @@
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createMarker } from '../lib/markers'
 import MindFileCompiler from '../components/MindFileCompiler.jsx'
 
 const STEPS = ['Dateien', 'Kompilieren', 'Hochladen']
+
+// Above these the overlay takes long to load on a phone (it is downloaded when the
+// picture is recognised) and large frames strain the phone's GPU.
+const MAX_VIDEO_MB = 8
+const MAX_GIF_MB = 10
+const MAX_VIDEO_PX = 1920
+
+function Notice({ tone = 'warn', children }) {
+  const colors = {
+    warn: { color: '#fbbf24', background: 'rgba(255,180,50,0.08)', border: '1px solid rgba(255,180,50,0.25)' },
+    ok:   { color: '#7dffa0', background: 'rgba(100,255,150,0.08)', border: '1px solid rgba(100,255,150,0.25)' },
+  }
+  return <div style={{ fontSize: 11, borderRadius: 10, padding: '12px 16px', ...colors[tone] }}>{children}</div>
+}
+
+// Width/height of a selected video file (null for GIFs or until known)
+function useVideoSize(file) {
+  const [size, setSize] = useState(null)
+  useEffect(() => {
+    setSize(null)
+    if (!file || !file.type.startsWith('video')) return
+    const url = URL.createObjectURL(file)
+    const video = document.createElement('video')
+    video.preload = 'metadata'
+    video.onloadedmetadata = () => setSize({ width: video.videoWidth, height: video.videoHeight })
+    video.src = url
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+  return size
+}
 
 function FileDropzone({ accept, label, hint, file, onFile, icon }) {
   const ref = useRef()
@@ -107,15 +137,20 @@ export default function UploadPage() {
   const [imageFile, setImageFile] = useState(null)
   const [videoFile, setVideoFile] = useState(null)
   const [mindFile, setMindFile] = useState(null)
+  const [quality, setQuality] = useState(null)
   const [compiling, setCompiling] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState('')
   const [error, setError] = useState(null)
+  const videoSize = useVideoSize(videoFile)
 
   const canProceedStep0 = title.trim() && imageFile && videoFile
+  const isGif = videoFile && (videoFile.type === 'image/gif' || videoFile.name.endsWith('.gif'))
+  const mediaMB = videoFile ? videoFile.size / 1024 / 1024 : 0
 
-  async function handleCompileComplete(blob) {
+  async function handleCompileComplete(blob, rating) {
     setMindFile(blob)
+    setQuality(rating)
     setCompiling(false)
     setStep(2)
   }
@@ -205,16 +240,30 @@ export default function UploadPage() {
             </div>
           </div>
 
-          {videoFile && !videoFile.name.endsWith('.webm') && !videoFile.name.endsWith('.gif') && (
-            <div style={{ fontSize: 11, color: '#fbbf24', background: 'rgba(255,180,50,0.08)', border: '1px solid rgba(255,180,50,0.25)', borderRadius: 10, padding: '12px 16px' }}>
-              Tipp: Für transparenten Hintergrund WebM mit Alpha-Kanal oder GIF verwenden.
-            </div>
+          {videoFile && !isGif && (
+            <Notice>
+              Hinweis: MP4 hat keinen transparenten Hintergrund, und WebM-Transparenz zeigt Safari auf dem iPhone nicht an.
+              Für Transparenz auf allen Geräten GIF verwenden.
+            </Notice>
           )}
 
-          {videoFile?.name.endsWith('.gif') && (
-            <div style={{ fontSize: 11, color: '#7dffa0', background: 'rgba(100,255,150,0.08)', border: '1px solid rgba(100,255,150,0.25)', borderRadius: 10, padding: '12px 16px' }}>
-              GIF erkannt — wird automatisch als animiertes AR-Overlay geladen.
-            </div>
+          {isGif && (
+            <Notice tone="ok">GIF erkannt — wird automatisch als animiertes AR-Overlay geladen.</Notice>
+          )}
+
+          {videoFile && mediaMB > (isGif ? MAX_GIF_MB : MAX_VIDEO_MB) && (
+            <Notice>
+              {isGif ? 'Großes GIF' : 'Großes Video'} ({mediaMB.toFixed(1)} MB) — es wird erst beim Erkennen des Bildes
+              geladen und braucht auf dem Handy entsprechend lange.
+              Empfehlung: unter {isGif ? MAX_GIF_MB : MAX_VIDEO_MB} MB{isGif ? ' (weniger Frames oder kleinere Abmessungen)' : ', z. B. mit niedrigerer Bitrate exportieren'}.
+            </Notice>
+          )}
+
+          {videoSize && Math.max(videoSize.width, videoSize.height) > MAX_VIDEO_PX && (
+            <Notice>
+              Das Video ist {videoSize.width}×{videoSize.height} px groß — mehr als ein Handy als AR-Overlay flüssig darstellt.
+              Empfehlung: höchstens {MAX_VIDEO_PX} px an der längeren Seite.
+            </Notice>
           )}
 
           {error && (
@@ -257,6 +306,17 @@ export default function UploadPage() {
                 <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>{(mindFile?.size / 1024).toFixed(0)} KB</p>
               </div>
             </div>
+            {quality && (
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 16 }}>
+                <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>
+                  Tracking-Qualität: <span style={{ color: quality.color, fontWeight: 500 }}>{quality.label}</span>
+                  {' '}({quality.trackingPoints} Tracking-Punkte)
+                </p>
+                <p style={{ fontSize: 11, color: quality.level === 'good' ? 'rgba(255,255,255,0.5)' : quality.color, marginTop: 4 }}>
+                  {quality.hint}
+                </p>
+              </div>
+            )}
             <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {[['Titel', title], ['Bild', imageFile?.name], ['Video', videoFile?.name]].map(([k, v]) => (
                 <p key={k} style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>

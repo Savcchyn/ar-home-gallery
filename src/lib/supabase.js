@@ -17,10 +17,14 @@ export function getPublicUrl(bucket, path) {
   return data.publicUrl
 }
 
+// Every upload goes to a path that is never reused for different content (new marker =
+// new id, replaced video = new file name), so browsers and the CDN may cache it for good.
+const IMMUTABLE_CACHE = String(60 * 60 * 24 * 365)
+
 export async function uploadFile(bucket, path, file) {
   const { data, error } = await supabase.storage
     .from(bucket)
-    .upload(path, file, { upsert: true })
+    .upload(path, file, { upsert: true, cacheControl: IMMUTABLE_CACHE })
   if (error) throw error
   return data
 }
