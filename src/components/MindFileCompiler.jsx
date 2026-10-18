@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { rateTarget } from '../lib/markerQuality'
 
 export default function MindFileCompiler({ imageFile, onComplete, onError }) {
   const [progress, setProgress] = useState(0)
@@ -44,12 +45,13 @@ export default function MindFileCompiler({ imageFile, onComplete, onError }) {
 
       const buffer = await compiler.exportData()
       const blob = new Blob([buffer])
+      const quality = rateTarget(compiler.data[0])
 
       URL.revokeObjectURL(imageUrl)
       setProgress(100)
       setStatus('Fertig!')
 
-      setTimeout(() => onComplete(blob), 500)
+      setTimeout(() => onComplete(blob, quality), 500)
     } catch (e) {
       console.error('MindAR compile error:', e)
       onError('Kompilierung fehlgeschlagen: ' + (e?.message || String(e)))

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { getMarkers, toggleMarker, deleteMarker, updateMarkerTitle, replaceMarkerVideo } from '../lib/markers'
+import { rateMindFile } from '../lib/markerQuality'
 
 function StatCard({ label, value, sub }) {
   return (
@@ -18,7 +19,16 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [replacing, setReplacing]       = useState(false)
   const [replaceError, setReplaceError] = useState(null)
+  const [quality, setQuality]           = useState(null)
   const fileRef = useRef()
+
+  useEffect(() => {
+    let cancelled = false
+    rateMindFile(marker.mind_url)
+      .then(q => { if (!cancelled) setQuality(q) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [marker.mind_url])
 
   async function handleRename() {
     if (title.trim() && title !== marker.title) await onRename(marker.id, title.trim())
@@ -63,6 +73,17 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo }) {
           <span style={{ width: 5, height: 5, borderRadius: '50%', background: marker.active ? '#7dffa0' : 'rgba(255,255,255,0.35)' }} />
           {marker.active ? 'Aktiv' : 'Inaktiv'}
         </div>
+        {/* Tracking quality badge */}
+        {quality && (
+          <div title={quality.hint} style={{
+            position: 'absolute', top: 10, left: 10,
+            padding: '4px 10px', borderRadius: 100,
+            fontSize: 9, letterSpacing: '0.12em', textTransform: 'uppercase',
+            background: 'rgba(0,0,0,0.45)', border: `1px solid ${quality.color}`, color: quality.color,
+          }}>
+            Tracking: {quality.label}
+          </div>
+        )}
       </div>
 
       {/* Info + actions */}
@@ -94,6 +115,12 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo }) {
         <p style={{ fontSize: 10, letterSpacing: '0.10em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.4)', marginTop: -4 }}>
           {marker.media_type === 'gif' ? 'GIF' : 'Video (MP4)'} · {new Date(marker.created_at).toLocaleDateString('de-DE', { day: '2-digit', month: 'short' })}
         </p>
+
+        {quality && quality.level !== 'good' && (
+          <p style={{ fontSize: 10, color: quality.color, lineHeight: 1.5 }}>
+            {quality.hint} ({quality.trackingPoints} Tracking-Punkte)
+          </p>
+        )}
 
         {/* Replace video */}
         <input ref={fileRef} type="file" accept="video/*,image/gif" style={{ display: 'none' }} onChange={handleVideoFile} />

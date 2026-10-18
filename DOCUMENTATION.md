@@ -18,6 +18,7 @@ AR Home Gallery ist eine webbasierte Augmented Reality Anwendung für Kunstgaler
 | AR Engine | MindAR.js 1.2.5 (Image Tracking) |
 | 3D Rendering | A-Frame + Three.js |
 | GIF Decoding | omggif (CDN) |
+| `.mind`-Zusammenführung / -Analyse | @msgpack/msgpack |
 | Datenbank & Storage | Supabase (PostgreSQL + Storage) |
 | Styling | Tailwind CSS 3 + Custom CSS |
 | Hosting | Vercel (HTTPS) |
@@ -45,6 +46,7 @@ ar-home-gallery/
 │   ├── lib/
 │   │   ├── auth.js            # Passwort-Auth (sessionStorage)
 │   │   ├── markers.js         # Supabase CRUD für Marker
+│   │   ├── markerQuality.js   # Tracking-Qualität aus .mind-Daten
 │   │   └── supabase.js        # Supabase Client + Storage Helpers
 │   ├── App.jsx                # Root Router (/ → AR, /admin → CMS)
 │   └── index.css              # Global Styles + Liquid Glass Components
@@ -64,37 +66,56 @@ Der AR-Viewer ist eine **standalone HTML-Datei** ohne React-Abhängigkeiten, die
 
 1. Supabase-Credentials werden aus URL-Parametern (`?u=...&k=...`) gelesen
 2. Alle aktiven Marker werden aus der Datenbank geladen
-3. Alle Target-Bilder werden als `HTMLImageElement` geladen
-4. MindAR-Compiler kompiliert alle Bilder **live im Browser** zu einer einzigen `.mind`-Datei (dauert 10–30 Sek. je nach Anzahl)
-5. A-Frame-Szene wird mit dem kompilierten Target aufgebaut
-6. Bei Erkennung eines Bildes (`targetFound`) wird das zugehörige Video/GIF als Three.js-Overlay dargestellt
+3. Die vorkompilierten `.mind`-Dateien aller Marker werden **sofort und parallel** geladen (noch auf dem Startbildschirm), im Cache API des Browsers gespeichert (`ar-mind-v1`) und per msgpack zu einer Multi-Target-Datei zusammengeführt. Kaputte/veraltete Dateien werden übersprungen, ohne die übrigen Marker zu verschieben.
+4. Nach Tipp auf „Start“ wird die A-Frame-Szene aufgebaut, die Kamera läuft mit 720p (Safari liefert ohne Größenangabe nur 640×480)
+5. Bei Erkennung eines Bildes (`targetFound`) wird das zugehörige Video/GIF als Three.js-Overlay dargestellt
+6. Sobald AR läuft, werden die Overlay-Medien im Hintergrund vorgeladen (kleinste zuerst, eine Datei nach der anderen, max. 60 MB). Wird ein Bild erkannt, dessen Medium noch fehlt, pausiert das Vorladen, bis dieses Medium läuft.
 
 **Wichtig:** MindAR unterstützt keine komma-getrennten `.mind`-Dateien — alle Targets müssen in einer einzigen Datei kompiliert sein.
 
 ### Video-Rendering
 
 - **MP4/WebM:** `THREE.VideoTexture` direkt auf `a-plane` mit `MeshBasicMaterial`
-- **GIF:** Frame-by-Frame Dekodierung via `omggif` → `CanvasTexture` → Animations-Loop mit `setTimeout`
+- **GIF:** `omggif` dekodiert **jeweils nur den nächsten Frame** auf einen Puffer (inkl. GIF-Disposal) → `CanvasTexture` → Loop mit `setTimeout`. Früher wurden alle Frames vorab dekodiert — bei 40-MB-GIFs mehrere hundert MB RAM.
+- Das Overlay deckt **exakt die Fläche des Marker-Bildes** ab (wie CSS `object-fit: cover`): weicht das Seitenverhältnis des Videos ab, wird der Überstand abgeschnitten statt verzerrt.
 - Beide verwenden `tex.colorSpace = THREE.SRGBColorSpace` + `toneMapped: false` für korrekte Farbwiedergabe
+- Nach Verlust des Markers läuft das Medium noch 3 Sek. weiter, damit ein schnelles Wiederfinden nahtlos ist; das Overlay blendet weich aus/ein.
 
-### MindAR-Filter (Tracking-Stabilität)
+### Tracking-Stabilität
+
+MindARs eingebauter One-Euro-Filter glättet die 16 Einträge der Pose-Matrix einzeln. Mit starken Werten (früher `filterMinCF: 0.0001`, `filterBeta: 0.1`) lief die Rotation der Position um Sekunden hinterher — das Overlay hing nach, war verkippt und saß neben dem Bild. Jetzt:
 
 ```
-filterMinCF: 0.0001   // Minimale Cutoff-Frequenz — niedrig = glatteres Tracking im Stillstand
-filterBeta:  0.1      // Geschwindigkeitskoeffizient — niedrig = weniger Zittern
-warmupTolerance: 10   // Frames bis Overlay erscheint (für stabile Erstkennung)
-missTolerance:   50   // Frames bis Overlay verschwindet (verhindert Flackern)
-maxTrack: N           // Anzahl gleichzeitig trackbarer Marker (= Anzahl aktiver Marker)
+filterMinCF: 10, filterBeta: 0   // MindAR-Filter praktisch aus
+warmupTolerance: 3               // Frames bis Overlay erscheint
+missTolerance:   5               // Frames bis Overlay verschwindet (früher 50: Overlay blieb ~2 s an falscher Stelle stehen)
+maxTrack: 1                      // bei >1 läuft die Erkennung in jedem Frame mit und bremst das Tracking
 ```
+
+Geglättet wird stattdessen in der A-Frame-Komponente `smooth-pose`: Position, Rotation und Skalierung getrennt, adaptiv nach Geschwindigkeit (ruhig im Stillstand, folgt schnell bei Bewegung), in Bildschirm-Framerate. Beim Wiederfinden springt das Overlay direkt an die neue Stelle.
+
+**Test-Parameter** (an die Viewer-URL anhängen, z. B. `&debug&pbeta=12`):
+
+| Parameter | Standard | Wirkung |
+|---|---|---|
+| `debug` | – | Log-Ausgabe auf dem Bildschirm (u. a. Kameraauflösung) |
+| `pmin` / `rmin` | 1.0 | Glättung von Position/Rotation im Stillstand (Hz, kleiner = ruhiger) |
+| `pbeta` / `rbeta` | 8 / 5 | Wie schnell Position/Rotation bei Bewegung folgen (größer = weniger Nachziehen) |
+| `cam` | 720 | Angeforderte Kamera-Auflösung (kurze Seite), `0` = Browser-Standard |
+| `track` | 1 | Gleichzeitig getrackte Marker |
+| `warm` / `miss` | 3 / 5 | Frames bis Ein-/Ausblenden |
+| `prefetch` | 60 | MB, die im Hintergrund vorgeladen werden (`0` = aus) |
 
 ### Admin CMS
 
 Passwortgeschützter Bereich unter `/admin`. Passwort wird in `.env.local` als `VITE_ADMIN_PASSWORD` gesetzt und in `sessionStorage` gespeichert.
 
 **Upload-Flow (3 Schritte):**
-1. **Dateien:** Titel eingeben, Target-Bild (JPG/PNG) + Overlay-Video (MP4/GIF) auswählen
+1. **Dateien:** Titel eingeben, Target-Bild (JPG/PNG) + Overlay-Video (MP4/GIF) auswählen. Warnungen bei großen Dateien (Video > 8 MB, GIF > 10 MB, Video > 1920 px)
 2. **Kompilieren:** MindAR-Compiler generiert `.mind`-Datei im Browser
-3. **Hochladen:** Alle 3 Dateien + Metadaten werden zu Supabase hochgeladen
+3. **Hochladen:** Zeigt die **Tracking-Qualität** des Bildes, dann werden alle 3 Dateien + Metadaten zu Supabase hochgeladen (`cacheControl` 1 Jahr; ersetzte Videos bekommen einen neuen Dateinamen)
+
+**Tracking-Qualität** (`src/lib/markerQuality.js`, auch als Badge im Dashboard): MindAR verfolgt ein erkanntes Bild auf einer 128-px-Version und verliert es, sobald weniger als 4 dieser Tracking-Punkte im Kamerabild passen. Bewertung: < 8 Punkte = *Kritisch*, < 16 = *Schwach*, sonst *Gut*.
 
 ---
 
@@ -188,8 +209,8 @@ Alle Labels: uppercase + `letter-spacing: 0.08–0.16em`
 
 ## Bekannte Einschränkungen
 
-- **Kompilierungszeit:** Bei jedem AR-Viewer-Start werden alle Target-Bilder neu kompiliert (10–30 Sek.). Eine Optimierung wäre, die kombinierte `.mind`-Datei in Supabase zu cachen.
-- **GIF-Größe:** Große GIFs (>10 MB) können den Browser-Speicher überlasten, da alle Frames dekodiert und im RAM gehalten werden.
+- **GIF-Größe:** GIFs werden erst beim Erkennen komplett geladen (Dateien > 40 MB brauchen mobil entsprechend lange) und liegen danach komplett im Speicher.
+- **Transparenz:** MP4 (H.264) hat keinen Alpha-Kanal. WebM-Transparenz zeigt Safari auf dem iPhone nicht an — dort wäre HEVC mit Alpha nötig (wird noch nicht unterstützt). Transparenz auf allen Geräten derzeit nur per GIF.
 - **iOS Autoplay:** Videos müssen `muted: true` sein — Audio ist im AR-Viewer standardmäßig stumm (Nutzer kann per 🔊 aktivieren).
 - **Tracking-Qualität:** MindAR erkennt kontrastreiche, detailreiche Bilder am besten. Einfarbige oder sehr kleine Bilder können schwer zu tracken sein.
 - **Max. Marker:** MindAR empfiehlt maximal 15 gleichzeitig kompilierte Targets.
