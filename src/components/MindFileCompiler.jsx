@@ -13,11 +13,11 @@ export default function MindFileCompiler({ imageFile, onComplete, onError }) {
   }, [])
 
   async function compile() {
+    const imageUrl = URL.createObjectURL(imageFile)
     try {
       setStatus('Bild wird vorbereitet...')
       setProgress(10)
 
-      const imageUrl = URL.createObjectURL(imageFile)
       const img = await loadImage(imageUrl)
 
       setProgress(20)
@@ -30,7 +30,6 @@ export default function MindFileCompiler({ imageFile, onComplete, onError }) {
         setStatus(step === 1 ? 'Kompiliere…' : `Optimiere Bildausschnitt ${step - 1}/${total - 1}…`)
       })
 
-      URL.revokeObjectURL(imageUrl)
       setProgress(100)
       setStatus('Fertig!')
 
@@ -38,6 +37,8 @@ export default function MindFileCompiler({ imageFile, onComplete, onError }) {
     } catch (e) {
       console.error('MindAR compile error:', e)
       onError('Kompilierung fehlgeschlagen: ' + (e?.message || String(e)))
+    } finally {
+      URL.revokeObjectURL(imageUrl)
     }
   }
   return (

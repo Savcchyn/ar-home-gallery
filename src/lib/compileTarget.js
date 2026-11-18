@@ -1,5 +1,6 @@
 import { encode, decode } from '@msgpack/msgpack'
-import { rateTarget } from './markerQuality'
+import { rateTarget, TRACKING_KEYFRAME } from './markerQuality'
+import { extract as extractDensePoints } from './mindar/extract-dense.js'
 
 // MindAR tracks a recognised picture on a 128 px version of the *whole* target. Plain
 // borders (passe-partout, white margins) or large flat areas leave the actual motif only
@@ -47,7 +48,27 @@ export async function compileMarkerTarget(img, onStep = () => {}) {
     const { x, y, width, height } = best.crop
     content.crop = { x, y, width, height, imageWidth: img.width, imageHeight: img.height }
   }
-  return { blob: new Blob([encode(content)]), quality: best.quality, crop: best.crop, fullQuality: full.quality }
+  let quality = best.quality
+  if (quality.level !== 'good' && densifyTracking(content.dataList[0])) quality = rateTarget(content.dataList[0])
+  return { blob: new Blob([encode(content)]), quality, crop: best.crop, fullQuality: full.quality }
+}
+
+// Last resort for motifs with very few corners (rings, smooth shapes, flat colours):
+// MindAR tracks on its 128 px keyframe with points that look unique within 10 px. On such
+// images that leaves 4–5 points, and the tracker needs 4 matching ones in every frame —
+// so it loses the picture almost at once. The 256 px keyframe with a less strict
+// uniqueness test (extract-dense.js) yields several times more points; it takes the
+// place of the 128 px keyframe. In a synthetic test with the Nazar tile the overlay
+// error dropped from ~23 px to ~8 px. The AR viewer handles keyframes of any size.
+const DENSE_MIN_GAIN = 4
+
+function densifyTracking(target) {
+  const keyframe = target.trackingData[0]
+  const current = target.trackingData[TRACKING_KEYFRAME].points.length
+  const points = extractDensePoints({ data: keyframe.data, width: keyframe.width, height: keyframe.height, scale: keyframe.scale })
+  if (points.length < current + DENSE_MIN_GAIN) return false
+  target.trackingData[TRACKING_KEYFRAME] = { ...keyframe, points }
+  return true
 }
 
 function cropToCanvas(img, r) {

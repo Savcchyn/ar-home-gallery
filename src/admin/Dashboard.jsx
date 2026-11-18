@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { getMarkers, toggleMarker, deleteMarker, updateMarkerTitle, replaceMarkerVideo, replaceMarkerMind } from '../lib/markers'
 import { rateMindFile } from '../lib/markerQuality'
 import { compileMarkerTarget, loadImage } from '../lib/compileTarget'
+import { checkMedia, MEDIA_ACCEPT } from '../lib/mediaCheck'
 
 function StatCard({ label, value, sub }) {
   return (
@@ -29,6 +30,7 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo, onRe
   const [showMedia, setShowMedia]       = useState(false)
   const [improving, setImproving]       = useState(null)   // progress text while recompiling
   const [improveResult, setImproveResult] = useState(null)
+  const [mediaError, setMediaError]     = useState(false)
   const fileRef = useRef()
 
   // Recompile the target, also from crops of the busiest image parts, and keep it if
@@ -42,12 +44,16 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo, onRe
         setImproving(`Kompiliere Variante ${step}/${total}…`))
       const before = quality?.trackingPoints ?? 0
       const after = result.quality.trackingPoints
+      // Detection can't be improved from the same photo — say so if it stays the problem
+      const detectionNote = result.quality.detectionPoints < 30
+        ? ' Die Erkennung bleibt schwach: Das Foto hat kaum Merkmale, die auch die Kamera sieht. Abhilfe schafft ein neues Marker-Foto vom Ausstellungsort (gleiches Licht, ohne Spiegelungen, mit Rahmen oder Umgebung).'
+        : ''
       if (after > before) {
         setImproving('Wird gespeichert…')
         await onReplaceMind(marker, result.blob)
-        setImproveResult({ ok: true, text: `Verbessert: ${before} → ${after} Tracking-Punkte${result.crop ? ' (detailreichster Bildausschnitt)' : ''}.` })
+        setImproveResult({ ok: true, text: `Verbessert: ${before} → ${after} Tracking-Punkte${result.crop ? ' (detailreichster Bildausschnitt)' : ''}.${detectionNote}` })
       } else {
-        setImproveResult({ ok: false, text: `Keine bessere Variante gefunden (${before} Tracking-Punkte). Das Motiv hat zu wenig Struktur – hier hilft nur ein anderes Marker-Bild, z. B. mit Rahmen oder Umgebung.` })
+        setImproveResult({ ok: false, text: `Keine bessere Variante gefunden (${before} Tracking-Punkte).${detectionNote || ' Das Motiv hat zu wenig Struktur – hier hilft nur ein anderes Marker-Bild, z. B. mit Rahmen oder Umgebung.'}` })
       }
     } catch (err) {
       setImproveResult({ ok: false, text: 'Fehler: ' + err.message })
@@ -65,7 +71,10 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo, onRe
   }, [marker.mind_url])
 
   async function handleRename() {
-    if (title.trim() && title !== marker.title) await onRename(marker.id, title.trim())
+    if (title.trim() && title !== marker.title) {
+      const ok = await onRename(marker.id, title.trim())
+      if (!ok) setTitle(marker.title)
+    }
     setEditing(false)
   }
 
@@ -75,7 +84,13 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo, onRe
     setReplacing(true)
     setReplaceError(null)
     try {
+      const check = await checkMedia(file)
+      const blocking = check.problems.find(p => p.tone === 'error')
+      if (blocking) throw new Error(blocking.text)
+      const warnings = check.problems.map(p => p.text)
+      if (warnings.length && !window.confirm(warnings.join('\n\n') + '\n\nTrotzdem verwenden?')) return
       await onReplaceVideo(marker, file)
+      setMediaError(false)
     } catch (err) {
       setReplaceError(err.message)
     } finally {
@@ -96,9 +111,9 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo, onRe
         {/* AR overlay preview — placed like in the AR viewer: fitted into the picture, nothing cropped */}
         {showMedia && (
           marker.media_type === 'gif' ? (
-            <img src={marker.video_url} alt="" style={mediaOverlayStyle} />
+            <img src={marker.video_url} alt="" style={mediaOverlayStyle} onError={() => setMediaError(true)} />
           ) : (
-            <video src={marker.video_url} style={mediaOverlayStyle} autoPlay muted loop playsInline controls />
+            <video src={marker.video_url} style={mediaOverlayStyle} autoPlay muted loop playsInline controls onError={() => setMediaError(true)} />
           )
         )}
         <button
@@ -171,7 +186,13 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo, onRe
 
         {quality && quality.level !== 'good' && (
           <p style={{ fontSize: 10, color: quality.color, lineHeight: 1.5 }}>
-            {quality.hint} ({quality.trackingPoints} Tracking-Punkte)
+            {quality.hint} ({quality.detectionPoints} Erkennungsmerkmale, {quality.trackingPoints} Tracking-Punkte)
+          </p>
+        )}
+
+        {mediaError && (
+          <p style={{ fontSize: 10, color: '#ff9090', lineHeight: 1.5 }}>
+            Die Datei lässt sich nicht abspielen (fehlt oder falsches Format) — bitte das Video ersetzen.
           </p>
         )}
 
@@ -190,7 +211,7 @@ function MarkerCard({ marker, onToggle, onDelete, onRename, onReplaceVideo, onRe
         )}
 
         {/* Replace video */}
-        <input ref={fileRef} type="file" accept="video/*,image/gif" style={{ display: 'none' }} onChange={handleVideoFile} />
+        <input ref={fileRef} type="file" accept={MEDIA_ACCEPT} style={{ display: 'none' }} onChange={handleVideoFile} />
         <button
           className="btn-secondary"
           style={{ width: '100%', fontSize: 10, padding: '8px', justifyContent: 'center' }}
@@ -234,6 +255,7 @@ export default function Dashboard() {
   const [markers, setMarkers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError]     = useState(null)
+  const [actionError, setActionError] = useState(null)
 
   useEffect(() => { load() }, [])
 
@@ -248,27 +270,37 @@ export default function Dashboard() {
     }
   }
 
-  async function handleToggle(id, active) {
+  // Runs a card action; a failure is shown above the grid instead of vanishing silently.
+  // Returns whether it worked.
+  async function run(action) {
+    setActionError(null)
+    try {
+      await action()
+      return true
+    } catch (e) {
+      setActionError(e.message || String(e))
+      return false
+    }
+  }
+
+  const handleToggle = (id, active) => run(async () => {
     await toggleMarker(id, active)
     setMarkers(ms => ms.map(m => m.id === id ? { ...m, active } : m))
-  }
+  })
 
-  async function handleDelete(marker) {
+  const handleDelete = (marker) => run(async () => {
     await deleteMarker(marker)
     setMarkers(ms => ms.filter(m => m.id !== marker.id))
-  }
+  })
 
-  async function handleRename(id, title) {
+  const handleRename = (id, title) => run(async () => {
     await updateMarkerTitle(id, title)
     setMarkers(ms => ms.map(m => m.id === id ? { ...m, title } : m))
-  }
+  })
 
   async function handleReplaceVideo(marker, file) {
-    const newUrl = await replaceMarkerVideo(marker, file)
-    setMarkers(ms => ms.map(m => m.id === marker.id
-      ? { ...m, video_url: newUrl, media_type: (file.name.endsWith('.gif') ? 'gif' : 'video') }
-      : m
-    ))
+    const update = await replaceMarkerVideo(marker, file)
+    setMarkers(ms => ms.map(m => m.id === marker.id ? { ...m, ...update } : m))
   }
 
   async function handleReplaceMind(marker, blob) {
@@ -312,6 +344,13 @@ export default function Dashboard() {
 
       {error && (
         <div className="card" style={{ borderColor: 'rgba(255,60,60,0.3)', color: '#ff9090', fontSize: 13 }}>Fehler: {error}</div>
+      )}
+
+      {actionError && (
+        <div className="card" style={{ borderColor: 'rgba(255,60,60,0.3)', color: '#ff9090', fontSize: 13, marginBottom: 16, display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+          <span>Aktion fehlgeschlagen: {actionError}</span>
+          <button onClick={() => setActionError(null)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}>✕</button>
+        </div>
       )}
 
       {!loading && !error && markers.length === 0 && (

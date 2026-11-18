@@ -1,49 +1,79 @@
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createMarker } from '../lib/markers'
+import { checkMedia, isGifFile, MEDIA_ACCEPT } from '../lib/mediaCheck'
 import MindFileCompiler from '../components/MindFileCompiler.jsx'
 
 const STEPS = ['Dateien', 'Kompilieren', 'Hochladen']
 
 // Above these the overlay takes long to load on a phone (it is downloaded when the
-// picture is recognised) and large frames strain the phone's GPU.
+// picture is recognised).
 const MAX_VIDEO_MB = 8
 const MAX_GIF_MB = 10
-const MAX_VIDEO_PX = 1920
 
 function Notice({ tone = 'warn', children }) {
   const colors = {
-    warn: { color: '#fbbf24', background: 'rgba(255,180,50,0.08)', border: '1px solid rgba(255,180,50,0.25)' },
-    ok:   { color: '#7dffa0', background: 'rgba(100,255,150,0.08)', border: '1px solid rgba(100,255,150,0.25)' },
+    warn:  { color: '#fbbf24', background: 'rgba(255,180,50,0.08)', border: '1px solid rgba(255,180,50,0.25)' },
+    ok:    { color: '#7dffa0', background: 'rgba(100,255,150,0.08)', border: '1px solid rgba(100,255,150,0.25)' },
+    error: { color: '#ff9090', background: 'rgba(255,60,60,0.08)', border: '1px solid rgba(255,60,60,0.25)' },
   }
   return <div style={{ fontSize: 11, borderRadius: 10, padding: '12px 16px', ...colors[tone] }}>{children}</div>
 }
 
-// Width/height of a selected video file (null for GIFs or until known)
-function useVideoSize(file) {
-  const [size, setSize] = useState(null)
+// Format check of the selected overlay file (null until done)
+function useMediaCheck(file) {
+  const [result, setResult] = useState(null)
   useEffect(() => {
-    setSize(null)
-    if (!file || !file.type.startsWith('video')) return
-    const url = URL.createObjectURL(file)
-    const video = document.createElement('video')
-    video.preload = 'metadata'
-    video.onloadedmetadata = () => setSize({ width: video.videoWidth, height: video.videoHeight })
-    video.src = url
-    return () => URL.revokeObjectURL(url)
+    setResult(null)
+    if (!file) return
+    let cancelled = false
+    checkMedia(file)
+      .then(r => { if (!cancelled) setResult(r) })
+      .catch(() => { if (!cancelled) setResult({ kind: null, problems: [] }) })
+    return () => { cancelled = true }
   }, [file])
-  return size
+  return result
+}
+
+// Object URL for a preview, revoked when the file changes
+function useObjectUrl(file) {
+  const [url, setUrl] = useState(null)
+  useEffect(() => {
+    if (!file) { setUrl(null); return }
+    const u = URL.createObjectURL(file)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [file])
+  return url
+}
+
+// Dropped files bypass the input's `accept`, so check them the same way
+function matchesAccept(file, accept) {
+  return accept.split(',').some(a => {
+    a = a.trim().toLowerCase()
+    if (a.startsWith('.')) return file.name.toLowerCase().endsWith(a)
+    if (a.endsWith('/*')) return file.type.startsWith(a.slice(0, -1))
+    return file.type === a
+  })
 }
 
 function FileDropzone({ accept, label, hint, file, onFile, icon }) {
   const ref = useRef()
   const [dragging, setDragging] = useState(false)
+  const [rejected, setRejected] = useState(null)
+  const previewUrl = useObjectUrl(file)
+
+  function pick(f) {
+    if (!f) return
+    if (!matchesAccept(f, accept)) { setRejected(f.name); return }
+    setRejected(null)
+    onFile(f)
+  }
 
   function handleDrop(e) {
     e.preventDefault()
     setDragging(false)
-    const f = e.dataTransfer.files[0]
-    if (f) onFile(f)
+    pick(e.dataTransfer.files[0])
   }
 
   return (
@@ -63,20 +93,24 @@ function FileDropzone({ accept, label, hint, file, onFile, icon }) {
       onDragLeave={() => setDragging(false)}
       onDrop={handleDrop}
     >
-      <input ref={ref} type="file" accept={accept} className="hidden" onChange={e => onFile(e.target.files[0])} />
+      <input ref={ref} type="file" accept={accept} className="hidden" onChange={e => { pick(e.target.files[0]); e.target.value = '' }} />
+
+      {rejected && (
+        <p style={{ fontSize: 11, color: '#ff9090', marginBottom: 8 }}>„{rejected}“ hat kein passendes Format.</p>
+      )}
 
       {file ? (
         <div className="space-y-2">
-          {file.type.startsWith('image') && (
+          {previewUrl && file.type.startsWith('image') && (
             <img
-              src={URL.createObjectURL(file)}
+              src={previewUrl}
               alt="Preview"
               className="w-32 h-24 object-cover rounded-lg mx-auto"
             />
           )}
-          {file.type.startsWith('video') && (
+          {previewUrl && file.type.startsWith('video') && (
             <video
-              src={URL.createObjectURL(file)}
+              src={previewUrl}
               className="w-32 h-24 object-cover rounded-lg mx-auto"
               muted
             />
@@ -143,10 +177,11 @@ export default function UploadPage() {
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState('')
   const [error, setError] = useState(null)
-  const videoSize = useVideoSize(videoFile)
+  const media = useMediaCheck(videoFile)
 
-  const canProceedStep0 = title.trim() && imageFile && videoFile
-  const isGif = videoFile && (videoFile.type === 'image/gif' || videoFile.name.endsWith('.gif'))
+  const mediaBlocked = media?.problems.some(p => p.tone === 'error')
+  const canProceedStep0 = title.trim() && imageFile && videoFile && media && !mediaBlocked
+  const isGif = videoFile && isGifFile(videoFile)
   const mediaMB = videoFile ? videoFile.size / 1024 / 1024 : 0
 
   async function handleCompileComplete(blob, rating, crop) {
@@ -227,9 +262,9 @@ export default function UploadPage() {
             <div>
               <label className="label">AR-Video oder GIF</label>
               <FileDropzone
-                accept="video/webm,video/*,image/gif"
+                accept={MEDIA_ACCEPT}
                 label="Video oder GIF wählen"
-                hint="WebM (Video) oder GIF — beide mit transparentem Hintergrund"
+                hint="MP4 (H.264) oder GIF — GIF auch mit transparentem Hintergrund"
                 file={videoFile}
                 onFile={setVideoFile}
                 icon={
@@ -261,12 +296,9 @@ export default function UploadPage() {
             </Notice>
           )}
 
-          {videoSize && Math.max(videoSize.width, videoSize.height) > MAX_VIDEO_PX && (
-            <Notice>
-              Das Video ist {videoSize.width}×{videoSize.height} px groß — mehr als ein Handy als AR-Overlay flüssig darstellt.
-              Empfehlung: höchstens {MAX_VIDEO_PX} px an der längeren Seite.
-            </Notice>
-          )}
+          {media?.problems.map(p => (
+            <Notice key={p.text} tone={p.tone}>{p.text}</Notice>
+          ))}
 
           {error && (
             <div style={{ fontSize: 12, color: '#ff9090', background: 'rgba(255,60,60,0.08)', border: '1px solid rgba(255,60,60,0.25)', borderRadius: 10, padding: '12px 16px' }}>
@@ -312,7 +344,7 @@ export default function UploadPage() {
               <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', paddingTop: 16 }}>
                 <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.5)' }}>
                   Tracking-Qualität: <span style={{ color: quality.color, fontWeight: 500 }}>{quality.label}</span>
-                  {' '}({quality.trackingPoints} Tracking-Punkte)
+                  {' '}({quality.detectionPoints} Erkennungsmerkmale, {quality.trackingPoints} Tracking-Punkte)
                 </p>
                 <p style={{ fontSize: 11, color: quality.level === 'good' ? 'rgba(255,255,255,0.5)' : quality.color, marginTop: 4 }}>
                   {quality.hint}
