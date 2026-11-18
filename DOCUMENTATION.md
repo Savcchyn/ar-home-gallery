@@ -1,5 +1,7 @@
 # AR Home Gallery — Projektdokumentation
 
+> **KI-GENERIERTER INHALT:** Die Abschnitte „Wie es funktioniert“ (AR-Viewer, Video-Rendering, Tracking-Stabilität, Admin CMS) und „Bekannte Einschränkungen“ wurden mit KI (Claude) erstellt bzw. überarbeitet.
+
 ## Überblick
 
 AR Home Gallery ist eine webbasierte Augmented Reality Anwendung für Kunstgalerien und Privaträume. Besucher scannen einen QR-Code, öffnen die Kamera im Browser und halten das Handy auf ein Bild an der Wand — darüber erscheint automatisch ein Video oder animiertes GIF als AR-Overlay. Kein App-Download nötig.
@@ -80,6 +82,12 @@ Der AR-Viewer ist eine **standalone HTML-Datei** ohne React-Abhängigkeiten, die
 - Das Overlay wird **in die Fläche des Marker-Bildes eingepasst** (wie CSS `object-fit: contain`, `containPlane`). Das ganze Video bleibt sichtbar, die Proportionen bleiben erhalten, nichts wird abgeschnitten. Weicht das Seitenverhältnis ab, scheint das Bild an den Seiten bzw. oben/unten durch.
 - Beide verwenden `tex.colorSpace = THREE.SRGBColorSpace` + `toneMapped: false` für korrekte Farbwiedergabe
 - Nach Verlust des Markers läuft das Medium noch 3 Sek. weiter, damit ein schnelles Wiederfinden nahtlos ist; das Overlay blendet weich aus/ein.
+- **Wenn ein Video nicht startet** (`startPlayback`):
+  - Mit Ton (🔊) blockiert iOS das automatische Abspielen. Das Video läuft dann stumm weiter.
+  - Ist Autoplay ganz gesperrt (z. B. iPhone-Stromsparmodus), zeigt die Statusanzeige „Tippen zum Abspielen“. Der nächste Tipp startet das Video.
+  - Lässt sich die vorgeladene Kopie nicht abspielen, wird die Datei direkt aus Supabase gestreamt.
+  - Sonst zeigt die Statusanzeige „Video nicht abspielbar“ (rot). Beim nächsten Erkennen wird es erneut versucht.
+- Vorgeladene Videos werden nicht mehr vorab gepuffert (`preload` bleibt `metadata`). Alle Videos gleichzeitig zu puffern hat iOS Safari überlastet.
 
 ### Tracking-Stabilität
 
@@ -95,6 +103,14 @@ maxTrack: 1                      // bei >1 läuft die Erkennung in jedem Frame m
 Geglättet wird stattdessen in der A-Frame-Komponente `smooth-pose`: Position, Rotation und Skalierung getrennt, adaptiv nach Geschwindigkeit (ruhig im Stillstand, folgt schnell bei Bewegung), in Bildschirm-Framerate. Beim Wiederfinden springt das Overlay direkt an die neue Stelle.
 
 **Wiederfinden im selben Frame** (`enableRedetection`): MindARs Template-Tracker verliert ein Bild, sobald weniger als 4 seiner Tracking-Punkte passen. Bilder mit großen Farbflächen (z. B. Nazar) wurden deshalb erkannt, aber nie angezeigt. Scheitert das Tracking, sucht der Viewer das Bild im selben Frame per Feature-Erkennung in einem Fenster um seine letzte Position und macht mit dieser Pose weiter.
+
+**MindAR-Fehler bei unterschiedlichen Bildformaten** (`fixTrackerKernelCache`): MindAR 1.2.5 baut den Shader für den Punktvergleich nur einmal. Dabei übernimmt er die Größe der Tracking-Stufe des ersten Markers fest in den Shader. Alle Marker mit anderem Seitenverhältnis (oder mit Ausschnitt- bzw. Dichte-Targets) wurden danach mit falschen Grenzen verglichen. Punkte außerhalb dieser Grenzen fielen weg oder wurden außerhalb des Bildes gelesen. Der Viewer hält jetzt einen Shader pro Größe. Im synthetischen Test (Querformat-Marker nach einem Hochformat-Marker) stiegen die getrackten Punkte von 19 auf 24, die Abweichung sank von 1,8 auf 0,9 px.
+
+**Dichte Tracking-Punkte für glatte Motive** (`densifyTracking` in `src/lib/compileTarget.js`, Extraktor in `src/lib/mindar/extract-dense.js`):
+- Ringe, Kreise und Farbflächen liefern MindARs Punktsuche auf der 128-px-Stufe nur 4–5 Punkte.
+- Bleibt ein Target „Schwach“ oder „Kritisch“, wird die 256-px-Stufe mit einem weniger strengen Eindeutigkeitstest ausgewertet. Diese Stufe ersetzt dann die 128-px-Stufe.
+- Nazar: 4 → 18 Punkte. Im synthetischen Test sank der Versatz des Overlays von ca. 23 px auf ca. 8 px.
+- Das funktioniert nur zusammen mit `fixTrackerKernelCache` im Viewer.
 
 **Bildausschnitt-Targets:** Eine `.mind`-Datei kann ein Feld `crop` enthalten (`x, y, width, height, imageWidth, imageHeight` in Pixeln des Original-Bildes). Dann wurde nur der detailreichste Ausschnitt als Target kompiliert. Der Viewer legt das Overlay trotzdem über das ganze Bild (`overlayLayout`).
 
@@ -116,15 +132,28 @@ Geglättet wird stattdessen in der A-Frame-Komponente `smooth-pose`: Position, R
 Passwortgeschützter Bereich unter `/admin`. Passwort wird in `.env.local` als `VITE_ADMIN_PASSWORD` gesetzt und in `sessionStorage` gespeichert.
 
 **Upload-Flow (3 Schritte):**
-1. **Dateien:** Titel eingeben, Target-Bild (JPG/PNG) + Overlay-Video (MP4/GIF) auswählen. Warnungen bei großen Dateien (Video > 8 MB, GIF > 10 MB, Video > 1920 px)
-2. **Kompilieren:** MindAR-Compiler generiert `.mind`-Datei im Browser (`src/lib/compileTarget.js`). Bewertet das ganze Bild nicht „Gut“, werden zusätzlich bis zu 4 Ausschnitte kompiliert: der Rahmen ohne leere Ränder und die dichtesten Fenster in drei Größen. Gewinnt ein Ausschnitt mit mindestens 2 Tracking-Punkten mehr, wird er verwendet.
-3. **Hochladen:** Zeigt die **Tracking-Qualität** des Bildes, dann werden alle 3 Dateien + Metadaten zu Supabase hochgeladen (`cacheControl` 1 Jahr; ersetzte Videos bekommen einen neuen Dateinamen)
+1. **Dateien:** Titel eingeben, Target-Bild (JPG/PNG) und Overlay (MP4/GIF) auswählen.
+   - Warnung bei großen Dateien: Video > 8 MB, GIF > 10 MB.
+   - **Formatprüfung** (`src/lib/mediaCheck.js`): liest Codec, Auflösung und H.264-Level direkt aus dem Dateikopf, auch beim Ersetzen im Dashboard und bei Drag & Drop.
+   - Warnungen gibt es bei WebM, HEVC, Videos über 1920 px sowie über 2160 px oder H.264-Level über 5.1. Gesperrt werden ProRes und Dateien, die weder MP4/MOV noch WebM noch GIF sind.
+2. **Kompilieren:** MindAR-Compiler generiert die `.mind`-Datei im Browser (`src/lib/compileTarget.js`).
+   - Bewertet das ganze Bild nicht „Gut“, werden zusätzlich bis zu 4 Ausschnitte kompiliert: der Rahmen ohne leere Ränder und die dichtesten Fenster in drei Größen. Ein Ausschnitt mit mindestens 2 Tracking-Punkten mehr wird verwendet.
+   - Danach greifen bei Bedarf die dichten Tracking-Punkte.
+3. **Hochladen:** Zeigt die **Tracking-Qualität** des Bildes. Dann werden alle 3 Dateien und die Metadaten zu Supabase hochgeladen.
+   - `cacheControl` ist 1 Jahr, ersetzte Videos bekommen einen neuen Dateinamen.
+   - Der Content-Type wird aus der Dateiendung gesetzt, falls der Browser keinen liefert.
+   - Schlägt ein Teil fehl, werden die schon hochgeladenen Dateien wieder entfernt.
 
-**Tracking-Qualität** (`src/lib/markerQuality.js`, auch als Badge im Dashboard): MindAR verfolgt ein erkanntes Bild auf einer 128-px-Version und verliert es, sobald weniger als 4 dieser Tracking-Punkte im Kamerabild passen. Bewertung: < 8 Punkte = *Kritisch*, < 16 = *Schwach*, sonst *Gut*.
+**Tracking-Qualität** (`src/lib/markerQuality.js`, auch als Badge im Dashboard). Die schlechtere von zwei Bewertungen zählt:
+- **Erkennung:** Median der Merkmale auf den Stufen, die die Kamera aus normalem Abstand sieht (200–450 px). < 30 = *Kritisch*, < 80 = *Schwach*.
+- **Tracking:** Punkte der Tracking-Stufe. MindAR verliert das Bild, sobald weniger als 4 davon passen. < 8 = *Kritisch*, < 16 = *Schwach*.
 
 **Dashboard:**
-- **„▶ Video ansehen“:** Zeigt das Overlay-Video bzw. GIF direkt über dem Marker-Bild, so wie es in AR platziert wird.
-- **„✦ Tracking verbessern“** (nur bei Schwach/Kritisch): Kompiliert das Target neu, mit Ausschnitt-Suche wie beim Upload. Ist das Ergebnis besser, wird die neue `.mind`-Datei unter neuem Dateinamen gespeichert und die alte gelöscht.
+- **„▶ Video ansehen“:** Zeigt das Overlay-Video bzw. GIF direkt über dem Marker-Bild, so wie es in AR platziert wird. Lässt sich die Datei nicht abspielen, erscheint ein Hinweis.
+- **„✦ Tracking verbessern“** (nur bei Schwach/Kritisch): Kompiliert das Target neu, mit Ausschnitt-Suche und dichten Tracking-Punkten. Ist das Ergebnis besser, wird die neue `.mind`-Datei unter neuem Dateinamen gespeichert und die alte gelöscht. Die Erkennung lässt sich so nicht verbessern, darauf weist die Meldung hin.
+- **Video ersetzen:** Die neue Datei wird erst hochgeladen, dann wird der Eintrag umgestellt, erst danach wird die alte Datei gelöscht.
+- **Löschen:** Erst wird der Eintrag gelöscht, dann die Dateien.
+- Fehlgeschlagene Aktionen werden oben im Dashboard angezeigt.
 
 ---
 
@@ -220,8 +249,10 @@ Alle Labels: uppercase + `letter-spacing: 0.08–0.16em`
 
 - **GIF-Größe:** GIFs werden erst beim Erkennen komplett geladen (Dateien > 40 MB brauchen mobil entsprechend lange) und liegen danach komplett im Speicher.
 - **Transparenz:** MP4 (H.264) hat keinen Alpha-Kanal. WebM-Transparenz zeigt Safari auf dem iPhone nicht an — dort wäre HEVC mit Alpha nötig (wird noch nicht unterstützt). Transparenz auf allen Geräten derzeit nur per GIF.
-- **iOS Autoplay:** Videos müssen `muted: true` sein — Audio ist im AR-Viewer standardmäßig stumm (Nutzer kann per 🔊 aktivieren).
+- **iOS Autoplay:** Videos starten stumm. Mit 🔊 lässt sich der Ton einschalten. Ein neu erkanntes Video mit Ton blockiert iOS trotzdem, dann läuft es stumm weiter (siehe Video-Rendering).
+- **Video-Formate:** Sicher auf allen Handys läuft MP4 mit H.264 bis 1920 px. Das ForTheFlowers-Video (3000×3000 px, H.264 Level 6) wurde im November 2026 durch eine 1280×1280-Fassung ersetzt. Das Original liegt weiter im Bucket unter `video.webm`.
 - **Tracking-Qualität:** MindAR erkennt kontrastreiche, detailreiche Bilder am besten. Einfarbige oder sehr kleine Bilder können schwer zu tracken sein.
+- **Nazar:** Die Erkennungsmerkmale des Marker-Fotos liegen fast nur auf Glanzreflexen der Kachel. Im Test mit einer Kachel ohne diese Reflexe wurde sie in keinem von 200 Bildern erkannt. Die dichten Tracking-Punkte halten die Kachel, sobald sie erkannt ist. Ob sie erkannt wird, hängt aber davon ab, ob die Reflexe vor Ort ähnlich aussehen. Zuverlässig hilft nur ein neues Marker-Foto vom Ausstellungsort: gleiches Licht, aus der üblichen Betrachtungsposition, möglichst mit Rahmen oder Umgebung.
 - **Max. Marker:** MindAR empfiehlt maximal 15 gleichzeitig kompilierte Targets.
 - **Admin-Schutz:** Das Admin-Passwort wird nur im Browser geprüft. Vite schreibt `VITE_ADMIN_PASSWORD` ins öffentliche JS-Bundle, und der Anon-Key darf laut Schema schreiben. Der Admin-Bereich bietet also keinen echten Schutz (bewusste Entscheidung, Oktober 2026). Eine fertige Variante mit Supabase Auth und RLS liegt im Branch `fix/admin-supabase-auth`.
 
