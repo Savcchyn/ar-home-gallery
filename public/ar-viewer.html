@@ -111,6 +111,7 @@
     #ms-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: rgba(255,255,255,0.5); }
     #ms-dot.pulse { animation: pulse 1s ease-in-out infinite; }
     #ms-dot.green { background: #7dffa0; animation: none; }
+    #ms-dot.red { background: #ff9090; animation: none; }
     @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.3} }
     #ms-label { color: rgba(255,255,255,0.55); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
 
@@ -260,10 +261,34 @@ function setStatus(marker, state) {
   if (state === 'playing') msThumb.src = marker.image_url || ''
   else msThumb.removeAttribute('src')
   msTitle.textContent = marker.title || 'Bild erkannt'
-  msDot.className     = state === 'playing' ? 'green' : 'pulse'
-  msLabel.textContent = state === 'loading' ? 'Lädt…' : state === 'playing' ? 'Wird abgespielt' : 'Erkannt'
+  msDot.className     = state === 'playing' ? 'green' : state === 'error' ? 'red' : 'pulse'
+  msLabel.textContent = {
+    loading: 'Lädt…', playing: 'Wird abgespielt', tap: 'Tippen zum Abspielen', error: 'Video nicht abspielbar',
+  }[state] || 'Erkannt'
   mediaStatus.classList.add('visible')
 }
+
+function setMuted(value) {
+  muted = value
+  videoEls.forEach(v => v.muted = value)
+  muteBtn.textContent = value ? '🔇' : '🔊'
+}
+
+// Autoplay can be refused: always on iOS for a video with sound, and in Low Power Mode
+// even for muted video. A tap anywhere counts as permission, so the next one starts it.
+let tapPending = null
+function requestTapToPlay(video, marker) {
+  tapPending = video
+  if (statusMarker === marker) setStatus(marker, 'tap')
+}
+function playPendingOnTap() {
+  const video = tapPending
+  if (!video) return
+  tapPending = null
+  video.play().catch(e => log('tap play failed: ' + e.message))
+}
+document.addEventListener('touchend', playPendingOnTap, true)
+document.addEventListener('click', playPendingOnTap, true)
 
 function showError(msg) {
   stopLoadingAnimation()
@@ -545,6 +570,26 @@ function enableRedetection(controller) {
       log('redetect: ' + e.message)
       return null
     }
+  }
+}
+
+// MindAR 1.2.5 bug: the tracker compiles its template-matching shader once, with the
+// size of the first target's tracking keyframe baked in (dummyRun → target 0). Every
+// target with a different keyframe size (other aspect ratio, cropped or dense targets)
+// is then matched with wrong bounds: points beyond those bounds are dropped or read
+// outside the image. Keep one shader per keyframe size instead. (Synthetic test with a
+// landscape target after a portrait one: 19 → 24 tracked points, error 1.8 → 0.9 px.)
+function fixTrackerKernelCache(controller) {
+  const tracker = controller.tracker
+  if (!tracker?._computeMatching || !tracker.kernelCaches) { log('tracker patch skipped'); return }
+  const computeMatching = tracker._computeMatching.bind(tracker)
+  const bySize = {}
+  tracker._computeMatching = (featurePointsT, imagePixelsT, imagePropertiesT, projectedImageT) => {
+    const key = projectedImageT.shape.join('x')
+    tracker.kernelCaches.computeMatching = bySize[key]   // undefined → MindAR builds one for this size
+    const result = computeMatching(featurePointsT, imagePixelsT, imagePropertiesT, projectedImageT)
+    bySize[key] = tracker.kernelCaches.computeMatching
+    return result
   }
 }
 
@@ -871,6 +916,7 @@ function buildScene({ markers, layouts, mindUrl }) {
     const arSystem = scene.systems['mindar-image-system']
     log(`✅ arReady – Kamera ${arSystem.video.videoWidth}x${arSystem.video.videoHeight}, videos=${videoEls.length}`)
     // MindAR starts its processing loop right after this event, so patch it now
+    fixTrackerKernelCache(arSystem.controller)
     if (TUNE.redetect) enableRedetection(arSystem.controller)
     fixCameraSize()
     // Media plays only on targetFound (never all at once — mobile OOM crash), but is
@@ -885,16 +931,14 @@ function buildScene({ markers, layouts, mindUrl }) {
     fixCameraSize()
   })
 
-  muteBtn.onclick = () => {
-    muted = !muted; videoEls.forEach(v => v.muted = muted)
-    muteBtn.textContent = muted ? '🔇' : '🔊'
-  }
+  muteBtn.onclick = () => setMuted(!muted)
   stopBtn.onclick = () => {
     prefetcher.stop()
     overlays.forEach(o => o.stop()); overlays = []
     if (scene) { scene.remove(); scene = null }
     videoEls = []
-    muted = true; muteBtn.textContent = '🔇'
+    setMuted(true)
+    tapPending = null
     statusMarker = null
     hint.style.display = 'none'; controls.style.display = 'none'
     setStatus(null, 'hidden'); ui.classList.remove('hidden')
@@ -928,7 +972,7 @@ function setupVideoOverlay(marker, index, target, content, plane, layout) {
   document.body.appendChild(video)
   videoEls.push(video)
 
-  let texture = null, active = false, pauseTimer = null
+  let texture = null, active = false, pauseTimer = null, retries = 0, failed = false
 
   const applyVideoTexture = () => {
     const mesh = plane.getObject3D('mesh')
@@ -948,16 +992,44 @@ function setupVideoOverlay(marker, index, target, content, plane, layout) {
     containPlane(plane, layout, video.videoWidth, video.videoHeight)
   })
 
-  // Attempt playback; if it rejects because data isn't buffered yet,
-  // retry as soon as the browser reports it can play.
   const startPlayback = () => {
     video.play().catch(e => {
+      if (!active) return
+      if (e.name === 'NotAllowedError') {
+        if (!video.muted) {
+          // sound was switched on, but iOS only plays a video with sound after a tap on it
+          log(`play with sound blocked [${index}] – playing muted`)
+          setMuted(true)
+          startPlayback()
+        } else {
+          log(`autoplay blocked [${index}]`)
+          requestTapToPlay(video, marker)
+        }
+        return
+      }
+      if (++retries > 5) { log(`play failed [${index}]: ${e.message}`); return }
       log('play retry (' + e.message + ')')
-      video.addEventListener('canplay', () => {
-        if (active) video.play().catch(err => log('play fail:' + err.message))
-      }, { once: true })
+      // 'canplay' may have fired already (e.g. play() was interrupted by pause()) —
+      // then waiting for it would never retry
+      if (video.readyState >= 3) setTimeout(() => { if (active && video.paused) startPlayback() }, 300)
+      else video.addEventListener('canplay', () => { if (active && video.paused) startPlayback() }, { once: true })
     })
   }
+
+  video.addEventListener('error', () => {
+    log(`video error [${index}]: code ${video.error?.code} ${video.error?.message || ''}`)
+    if (video.src.startsWith('blob:')) {
+      // the in-memory copy is unusable — stream the file instead
+      URL.revokeObjectURL(video.src)
+      mediaObjectUrls.delete(url)
+      mediaBlobs.delete(url)
+      video.src = url
+      if (active) startPlayback()
+      return
+    }
+    failed = true
+    if (statusMarker === marker) setStatus(marker, 'error')
+  })
   // Once frames actually render, the overlay may become visible
   video.addEventListener('playing', () => {
     log(`video playing [${index}]`)
@@ -969,9 +1041,11 @@ function setupVideoOverlay(marker, index, target, content, plane, layout) {
   target.addEventListener('targetFound', () => {
     log(`🎯 targetFound[${index}] video`)
     active = true
+    retries = 0
     clearTimeout(pauseTimer)
     onMarkerFound(marker, content.revealed)
     if (!texture) applyVideoTexture()
+    if (failed) { failed = false; video.src = url }   // e.g. a network error last time — try again
     if (!mediaBlobs.has(url)) prefetcher.hold(url)
     startPlayback()
   })
@@ -981,16 +1055,17 @@ function setupVideoOverlay(marker, index, target, content, plane, layout) {
     onMarkerLost(marker)
     // Keep playing briefly so a quick re-find continues seamlessly
     pauseTimer = setTimeout(() => video.pause(), PAUSE_GRACE_MS)
+    if (tapPending === video) tapPending = null
   })
 
   return {
     // Switch to the in-memory copy once downloaded — only while idle, so playback
-    // is never interrupted.
+    // is never interrupted. (No preload='auto': buffering every video at once is
+    // what overloaded iOS Safari.)
     onMediaReady(readyUrl) {
       if (readyUrl !== url || active || !video.paused) return
       content.revealed = false
       video.src = localMediaUrl(url)
-      video.preload = 'auto'
     },
     stop() {
       clearTimeout(pauseTimer)
@@ -1040,6 +1115,7 @@ function setupGifOverlay(marker, index, target, content, plane, layout) {
       if (active) runGif()
     } catch(e) {
       log('gif err:' + e.message)
+      if (statusMarker === marker) setStatus(marker, 'error')
     } finally {
       loading = false
       prefetcher.release(url)
