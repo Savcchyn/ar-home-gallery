@@ -79,7 +79,7 @@ Der AR-Viewer ist eine **standalone HTML-Datei** ohne React-Abhängigkeiten, die
 
 - **MP4/WebM:** `THREE.VideoTexture` direkt auf `a-plane` mit `MeshBasicMaterial`
 - **GIF:** `omggif` dekodiert **jeweils nur den nächsten Frame** auf einen Puffer (inkl. GIF-Disposal) → `CanvasTexture` → Loop mit `setTimeout`. Früher wurden alle Frames vorab dekodiert — bei 40-MB-GIFs mehrere hundert MB RAM.
-- Das Overlay wird **in die Fläche des Marker-Bildes eingepasst** (wie CSS `object-fit: contain`, `containPlane`). Das ganze Video bleibt sichtbar, die Proportionen bleiben erhalten, nichts wird abgeschnitten. Weicht das Seitenverhältnis ab, scheint das Bild an den Seiten bzw. oben/unten durch.
+- Das Overlay **füllt das ganze Marker-Bild randlos aus** (wie CSS `object-fit: cover`, `coverTexture`). Weicht das Seitenverhältnis des Videos ab, wird der Überstand mittig abgeschnitten, per Texturkoordinaten im Viewer. Die Videodateien bleiben unverändert. Bei Ausschnitt-Targets liegt das Video trotzdem über dem ganzen Bild, nicht nur über dem erkannten Ausschnitt. Die Dashboard-Vorschau zeigt es genauso.
 - Beide verwenden `tex.colorSpace = THREE.SRGBColorSpace` + `toneMapped: false` für korrekte Farbwiedergabe
 - Nach Verlust des Markers läuft das Medium noch 3 Sek. weiter, damit ein schnelles Wiederfinden nahtlos ist; das Overlay blendet weich aus/ein.
 - **Wenn ein Video nicht startet** (`startPlayback`):
